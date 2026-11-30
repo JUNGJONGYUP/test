@@ -151,11 +151,19 @@ export async function getSyncedSettings() {
   return out;
 }
 
+/** 서버 설정 반영. 이 기기의 설정을 서버로 올려야 하면 true를 돌려줌 */
 export async function applyRemoteSettings(data) {
+  const local = await getSettings();
   const patch = {};
   for (const k of SYNCED_SETTING_KEYS) if (data[k] !== undefined && data[k] !== null) patch[k] = data[k];
   if (data.syncKey && data.geminiKey) patch.geminiKey = data.geminiKey;
   if (Object.keys(patch).length) await updateSettings(patch, { fromSync: true });
+  // 'API 키도 동기화'는 켜져 있는데 서버에 키가 없고 이 기기엔 키가 있으면 → 이 기기의 키를 올림
+  if (data.syncKey && !data.geminiKey && local.geminiKey) {
+    await enqueueSettings();
+    return true;
+  }
+  return false;
 }
 
 // ---------- 문제집 ----------
@@ -348,6 +356,7 @@ export async function enqueueAll({ includeSettings = false } = {}) {
   });
 }
 export const enqueueSettings = () => run(['outbox'], 'readwrite', (tx) => enqueue(tx, 'meta', 'settings', null));
+export const outboxDrop = (keys) => run(['outbox'], 'readwrite', (tx) => { keys.forEach((k) => tx.objectStore('outbox').delete(k)); });
 
 /** 서버에서 받은 문서를 반영 (outbox에 남지 않음) */
 export async function applyRemote(coll, recs) {

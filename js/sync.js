@@ -87,7 +87,9 @@ async function doInit() {
 async function onLogin(u) {
   const prevUid = await db.kvGet('sync.uid');
   if (prevUid !== u.uid) {
-    // 이 기기에서 이 계정으로 처음 로그인: 기기에 있던 데이터를 모두 올리고, 서버 데이터를 처음부터 받음
+    // 이 기기에서 이 계정으로 처음 로그인: 기기에 있던 데이터를 모두 올리고, 서버 데이터를 처음부터 받음.
+    // 설정은 서버 쪽을 우선(로그인 전에 쌓인 이 기기 설정 변경이 서버 설정을 덮어쓰지 않게) — 서버에 없을 때만 이 기기 설정을 올림
+    await db.outboxDrop(['meta/settings']);
     await db.enqueueAll({ includeSettings: false });
     await db.kvSet('sync.since', {});
     await db.kvSet('sync.uid', u.uid);
@@ -248,8 +250,9 @@ async function pullAll() {
   }
   if (!pending.has('meta/settings')) {
     const snap = await F.getDoc(F.doc(fs, `${base}/meta/settings`));
-    if (snap.exists()) await db.applyRemoteSettings(snap.data());
-    else {
+    if (snap.exists()) {
+      if (await db.applyRemoteSettings(snap.data())) await pushAll();
+    } else {
       await db.enqueueSettings();
       await pushAll();
     }
