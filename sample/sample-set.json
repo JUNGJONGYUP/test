@@ -1,0 +1,121 @@
+{
+ "format": "siheompan-set",
+ "version": 1,
+ "title": "예제 문제집 · 정보 기초",
+ "source": "예제",
+ "problems": [
+  {
+   "number": "1",
+   "type": "mcq",
+   "question": "HTTP 상태 코드 **404**의 의미로 옳은 것은?",
+   "choices": [
+    "서버 내부 오류",
+    "요청한 자원을 찾을 수 없음",
+    "인증이 필요함",
+    "요청 성공"
+   ],
+   "answer": "2",
+   "explanation": "404 Not Found는 요청한 자원이 서버에 없을 때 돌려주는 코드예요.\n\n- 500: 서버 내부 오류\n- 401: 인증 필요\n- 200: 성공"
+  },
+  {
+   "number": "2",
+   "type": "mcq",
+   "question": "2진수 1011을 10진수로 바르게 나타낸 것은?",
+   "choices": [
+    "9",
+    "10",
+    "11",
+    "13"
+   ],
+   "answer": "3",
+   "explanation": "$1011_2 = 8 + 0 + 2 + 1 = 11$"
+  },
+  {
+   "number": "3",
+   "type": "mcq",
+   "question": "다음 그래프는 어느 매장의 월별 판매량이다. 판매량이 가장 많은 달은?",
+   "choices": [
+    "1월",
+    "2월",
+    "3월",
+    "4월"
+   ],
+   "answer": "3",
+   "figures": [
+    "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MjAiIGhlaWdodD0iMjMwIiB2aWV3Qm94PSIwIDAgNDIwIDIzMCI+CjxyZWN0IHdpZHRoPSI0MjAiIGhlaWdodD0iMjMwIiBmaWxsPSIjZmZmIi8+Cjx0ZXh0IHg9IjIxMCIgeT0iMjAiIGZvbnQtc2l6ZT0iMTQiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmaWxsPSIjMTExIj7sm5Trs4Qg7YyQ66ek65+JKOqwnCk8L3RleHQ+CjxsaW5lIHgxPSI0NCIgeTE9IjE5NiIgeDI9IjQwMCIgeTI9IjE5NiIgc3Ryb2tlPSIjMzMzIi8+CjxsaW5lIHgxPSI0NCIgeTE9IjM0IiB4Mj0iNDQiIHkyPSIxOTYiIHN0cm9rZT0iIzMzMyIvPgo8cmVjdCB4PSI3MiIgeT0iMTIwIiB3aWR0aD0iNDgiIGhlaWdodD0iNzYiIGZpbGw9IiM2MzY2ZjEiLz4KPHJlY3QgeD0iMTU1IiB5PSI5MyIgd2lkdGg9IjQ4IiBoZWlnaHQ9IjEwMyIgZmlsbD0iIzYzNjZmMSIvPgo8cmVjdCB4PSIyMzgiIHk9IjQ0IiB3aWR0aD0iNDgiIGhlaWdodD0iMTUyIiBmaWxsPSIjNjM2NmYxIi8+CjxyZWN0IHg9IjMyMSIgeT0iMTM2IiB3aWR0aD0iNDgiIGhlaWdodD0iNjAiIGZpbGw9IiM2MzY2ZjEiLz4KPGcgZm9udC1zaXplPSIxMiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZm9udC1mYW1pbHk9InNhbnMtc2VyaWYiIGZpbGw9IiMxMTEiPgo8dGV4dCB4PSI5NiIgeT0iMTE0Ij43MDwvdGV4dD48dGV4dCB4PSIxNzkiIHk9Ijg3Ij45NTwvdGV4dD48dGV4dCB4PSIyNjIiIHk9IjM4Ij4xNDA8L3RleHQ+PHRleHQgeD0iMzQ1IiB5PSIxMzAiPjU1PC90ZXh0Pgo8dGV4dCB4PSI5NiIgeT0iMjE0Ij4x7JuUPC90ZXh0Pjx0ZXh0IHg9IjE3OSIgeT0iMjE0Ij4y7JuUPC90ZXh0Pjx0ZXh0IHg9IjI2MiIgeT0iMjE0Ij4z7JuUPC90ZXh0Pjx0ZXh0IHg9IjM0NSIgeT0iMjE0Ij407JuUPC90ZXh0Pgo8L2c+PC9zdmc+"
+   ],
+   "explanation": "그래프에서 3월 막대가 140개로 가장 높아요."
+  },
+  {
+   "number": "4",
+   "type": "ox",
+   "question": "TCP는 연결형(connection-oriented) 프로토콜이다.",
+   "answer": "O",
+   "explanation": "TCP는 3-way handshake로 연결을 맺은 뒤 데이터를 주고받는 연결형 프로토콜이에요. 비연결형은 UDP예요."
+  },
+  {
+   "number": "5",
+   "type": "short",
+   "passage": "다음은 어느 학급 학생 다섯 명의 수학 점수이다.\n\n| 학생 | A | B | C | D | E |\n|---|---|---|---|---|---|\n| 점수 | 72 | 85 | 90 | 64 | 89 |",
+   "question": "위 점수 중 가장 높은 점수는 몇 점인가? (숫자만)",
+   "answer": "90 | 90점",
+   "explanation": "다섯 점수 중 가장 높은 점수는 C 학생의 90점이에요."
+  },
+  {
+   "number": "6",
+   "type": "short",
+   "passage": "다음은 어느 학급 학생 다섯 명의 수학 점수이다.\n\n| 학생 | A | B | C | D | E |\n|---|---|---|---|---|---|\n| 점수 | 72 | 85 | 90 | 64 | 89 |",
+   "question": "위 점수의 평균은 몇 점인가? (숫자만)",
+   "answer": "80 | 80점",
+   "explanation": "$(72 + 85 + 90 + 64 + 89) \\div 5 = 400 \\div 5 = 80$"
+  },
+  {
+   "number": "7",
+   "type": "mcq",
+   "question": "이차방정식 $x^2 - 5x + 6 = 0$의 두 근의 합은?",
+   "choices": [
+    "2",
+    "3",
+    "5",
+    "6"
+   ],
+   "answer": "3",
+   "explanation": "근과 계수의 관계에서 두 근의 합은 $-\\frac{b}{a} = -\\frac{-5}{1} = 5$예요. 실제로 $x = 2,\\ 3$이에요."
+  },
+  {
+   "number": "8",
+   "type": "mcq",
+   "multi": true,
+   "question": "다음 중 **소수(prime number)를 모두** 고르시오.",
+   "choices": [
+    "2",
+    "9",
+    "13",
+    "21",
+    "29"
+   ],
+   "answer": "1,3,5",
+   "explanation": "2, 13, 29는 1과 자기 자신으로만 나누어떨어져요. 9 = 3×3, 21 = 3×7이에요."
+  },
+  {
+   "number": "9",
+   "type": "mcq",
+   "question": "다음 파이썬 코드의 출력 결과는?\n\n```python\nnums = [3, 1, 2]\nnums.sort()\nprint(nums[0] + nums[-1])\n```",
+   "choices": [
+    "3",
+    "4",
+    "5",
+    "6"
+   ],
+   "answer": "2",
+   "explanation": "정렬하면 `[1, 2, 3]`이 되고, 첫 값 1과 마지막 값 3을 더하면 4예요."
+  },
+  {
+   "number": "10",
+   "type": "essay",
+   "question": "데이터베이스 정규화(normalization)의 목적을 한 문장으로 서술하시오.",
+   "answer": "데이터 중복을 줄이고 삽입·삭제·갱신 이상을 막아 데이터의 일관성을 유지하기 위해서이다.",
+   "explanation": "핵심 단어: **중복 제거**, **이상(anomaly) 방지**, **일관성**. 이 내용이 들어가면 맞은 것으로 채점하세요."
+  }
+ ]
+}

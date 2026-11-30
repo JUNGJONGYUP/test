@@ -1,0 +1,29 @@
+// 풀이 세션(지금 풀고 있는 문제 목록) — 이 기기에만 저장
+import * as db from './db.js';
+import { uid, shuffle } from './util.js';
+import { go } from './router.js';
+import { toast } from './ui.js';
+
+export async function startSession({ title, pids, mode = 'all', setId = null, random = false, startIndex = 0 }) {
+  if (!pids?.length) {
+    toast('풀 문제가 없어요');
+    return false;
+  }
+  const order = random ? shuffle(pids) : pids.slice();
+  await db.kvSet('session', {
+    id: uid('ss'),
+    title,
+    mode,
+    setId,
+    pids: order,
+    index: Math.max(0, Math.min(startIndex, order.length - 1)),
+    results: {},
+    startedAt: Date.now(),
+    finished: false,
+  });
+  if (setId) db.touchSet(setId);
+  go('#/solve');
+  return true;
+}
+
+export const getSession = () => db.kvGet('session');
