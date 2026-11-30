@@ -3,6 +3,7 @@ import { $, $$, esc, debounce, fmtAgo } from './util.js';
 import * as db from './db.js';
 import * as sync from './sync.js';
 import { getLeaveGuard, setLeaveGuard } from './router.js';
+import { initInstall, installEvents } from './install.js';
 import home from './views/home.js';
 import setView from './views/set.js';
 import importer from './views/importer.js';
@@ -67,6 +68,12 @@ async function render(hash) {
   if (token !== renderToken) { try { cleanup?.(); } catch { /* 무시 */ } return; }
   current.cleanup = cleanup;
 }
+
+// 앱 설치 기회(안드로이드·PC 크롬)는 일찍 올 수 있어서 시작하자마자 받아 둠
+initInstall();
+installEvents.addEventListener('change', () => {
+  if (['home', 'settings'].includes(document.body.dataset.view) && !document.querySelector('.modal-wrap')) render(location.hash || '#/');
+});
 
 // 다른 기기에서 바뀐 내용이 들어오면 목록 화면은 새로 그림
 db.events.addEventListener('remote-change', debounce(() => {

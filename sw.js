@@ -1,5 +1,5 @@
 // 서비스워커: 앱 파일을 저장해 두고 인터넷이 없어도 풀이 화면이 열리게 함
-const CACHE = 'siheompan-v3';
+const CACHE = 'siheompan-v4';
 const CORE = [
   './',
   'index.html',
@@ -7,7 +7,7 @@ const CORE = [
   'manifest.webmanifest',
   'css/app.css',
   'icons/icon-192.png',
-  'js/main.js', 'js/util.js', 'js/ui.js', 'js/router.js', 'js/model.js', 'js/db.js', 'js/render.js',
+  'js/main.js', 'js/util.js', 'js/ui.js', 'js/router.js', 'js/model.js', 'js/db.js', 'js/render.js', 'js/install.js',
   'js/pdfutil.js', 'js/layout.js', 'js/gemini.js', 'js/extract.js', 'js/viewer.js', 'js/session.js', 'js/sync.js',
   'js/views/home.js', 'js/views/set.js', 'js/views/importer.js', 'js/views/editor.js',
   'js/views/solve.js', 'js/views/wrong.js', 'js/views/settings.js',

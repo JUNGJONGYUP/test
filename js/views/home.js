@@ -3,6 +3,7 @@ import * as db from '../db.js';
 import { esc, fmtAgo, fmtClock } from '../util.js';
 import { toast } from '../ui.js';
 import { go } from '../router.js';
+import { installState, isMobile, promptInstall } from '../install.js';
 
 export default async function home(root) {
   const [sets, stats, settings, session] = await Promise.all([
@@ -21,12 +22,24 @@ export default async function home(root) {
   }
   const wrongTotal = [...bySet.values()].reduce((n, a) => n + a.wrong, 0);
   const resume = session && !session.finished && session.pids?.length ? session : null;
+  const inst = installState();
+  const showInstall = inst !== 'installed' && (inst === 'promptable' || isMobile()) && !(await db.kvGet('installDismissed'));
 
   root.innerHTML = `
     <div class="page-head">
       <h1>내 문제집</h1>
       <a class="btn btn-primary" href="#/import">＋ 문제집 추가</a>
     </div>
+    ${showInstall ? `
+      <div class="card quick">
+        <div class="q-icon">📲</div>
+        <div class="q-body">
+          <div class="q-title">앱으로 설치하기</div>
+          <div class="small muted">홈 화면에 아이콘이 생기고, 인터넷이 없어도 풀 수 있어요</div>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" data-act="install">설치</button>
+        <button type="button" class="icon-btn" data-act="install-dismiss" aria-label="닫기" title="다시 보지 않기">✕</button>
+      </div>` : ''}
     ${!settings.geminiKey ? '<div class="notice">AI로 문제집을 읽으려면 먼저 <a href="#/settings">설정</a>에서 무료 Gemini API 키를 넣어 주세요.</div>' : ''}
     ${resume ? `
       <div class="card quick">
@@ -49,6 +62,12 @@ export default async function home(root) {
     ${sets.length ? `<div class="section-title">문제집 ${sets.length}개</div>${sets.map((s) => card(s, bySet.get(s.id))).join('')}` : emptyState()}
   `;
   root.querySelector('[data-act="sample"]')?.addEventListener('click', loadSample);
+  root.querySelector('[data-act="install"]')?.addEventListener('click', () => promptInstall());
+  root.querySelector('[data-act="install-dismiss"]')?.addEventListener('click', async (e) => {
+    await db.kvSet('installDismissed', true);
+    e.target.closest('.card')?.remove();
+    toast('설정 → 앱에서 언제든 설치할 수 있어요');
+  });
 }
 
 function card(s, a = { solved: 0, attempts: 0, correct: 0, wrong: 0 }) {

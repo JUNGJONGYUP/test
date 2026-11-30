@@ -4,6 +4,7 @@ import * as sync from '../sync.js';
 import { $, esc, fmtAgo, downloadFile, pickFiles, decodeText, copyText } from '../util.js';
 import { toast, confirmDialog, openModal } from '../ui.js';
 import { listModels, pickModel, pickDefaultModel, PREFERRED_FALLBACKS, explainError } from '../gemini.js';
+import { installState, promptInstall } from '../install.js';
 
 export default async function settingsView(root) {
   let s = await db.getSettings();
@@ -63,8 +64,13 @@ export default async function settingsView(root) {
     <div class="section-title">앱</div>
     <div class="card small">
       <p><b>시험판</b> — 개인용 문제집 풀이 앱</p>
-      <p class="muted">홈 화면에 추가하면 앱처럼 쓸 수 있어요.<br>안드로이드 크롬: ⋮ → 홈 화면에 추가 · 아이폰 사파리: 공유 → 홈 화면에 추가</p>
-      <button type="button" class="btn btn-sm" data-act="update">최신 버전으로 새로고침</button>
+      ${installState() === 'installed'
+        ? '<p class="st-ok">✅ 앱으로 설치해서 실행 중이에요.</p>'
+        : '<p class="muted">홈 화면에 설치하면 아이콘으로 바로 열리고, 인터넷이 없어도 풀 수 있어요.</p>'}
+      <div class="row">
+        ${installState() === 'installed' ? '' : '<button type="button" class="btn btn-primary btn-sm" data-act="install">📲 앱으로 설치</button>'}
+        <button type="button" class="btn btn-sm" data-act="update">최신 버전으로 새로고침</button>
+      </div>
     </div>`;
 
   $('#wrongRule', root).value = String(s.wrongRule);
@@ -286,6 +292,8 @@ export default async function settingsView(root) {
         location.hash = '#/';
         location.reload();
       }
+    } else if (act === 'install') {
+      promptInstall();
     } else if (act === 'update') {
       try {
         const reg = await navigator.serviceWorker?.getRegistration();
