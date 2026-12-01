@@ -379,6 +379,31 @@ input:focus, select:focus, textarea:focus { outline: 2px solid color-mix(in srgb
 .log .err { color: var(--bad); }
 .result-list { margin: 8px 0 0; padding-left: 1.2em; }
 
+/* ---------- 바로 등록 ---------- */
+.paste-box { min-height: 150px; line-height: 1.5; }
+pre.fmt {
+  white-space: pre-wrap; word-break: break-word; font-size: .8rem; line-height: 1.5;
+  background: var(--surface-2); border-radius: 10px; padding: 10px 12px; margin: 6px 0 10px;
+  max-height: 40vh; overflow: auto; font-family: ui-monospace, Consolas, monospace; user-select: text;
+}
+.fmt-rules { padding-left: 1.2em; margin: 6px 0 10px; }
+.fmt-rules li { margin: 3px 0; }
+.direct-list { max-height: 50vh; overflow-y: auto; margin-top: 6px; border-top: 1px solid var(--border); }
+.direct-list .prow .badge { margin-right: 4px; }
+
+/* ---------- 틀린 문제 적기 ---------- */
+.lbl { display: block; font-size: .85rem; font-weight: 700; color: var(--muted); }
+.note-photos { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.note-photos:empty { display: none; }
+.note-choices { display: flex; flex-direction: column; gap: 6px; }
+.note-choice { display: flex; align-items: center; gap: 8px; }
+.note-choice .num { flex: none; width: 1.6em; text-align: center; font-weight: 700; color: var(--muted); }
+.ans-chips .chip-big { min-width: 48px; min-height: 42px; font-size: 1.05rem; }
+.note-actions { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; margin-top: 4px; }
+.note-actions .btn { min-height: 48px; }
+@media (max-width: 420px) { .note-meta { grid-template-columns: 1fr; gap: 0; } }
+.explain-tools { display: flex; justify-content: flex-end; padding-bottom: 8px; }
+
 /* ---------- 모달 ---------- */
 .modal-wrap {
   position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center;

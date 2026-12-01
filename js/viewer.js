@@ -47,26 +47,27 @@ export async function hasOriginal(fileId) {
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
 /** 전체 화면 페이지 보기. mode 'crop'이면 영역을 골라 {page, box, dataUrl, w, h} 반환 */
-function openStage({ doc, page = 1, mode = 'view', box = null }) {
+function openStage({ doc, page = 1, mode = 'view', box = null, labels = {} }) {
   return new Promise((resolve) => {
     const crop = mode === 'crop';
+    const selHint = labels.hint || '그림 부분을 끌어서 선택하세요';
     const wrap = document.createElement('div');
     wrap.className = 'stage-wrap';
     wrap.innerHTML = `
       <div class="stage-bar">
         <button type="button" class="icon-btn" data-act="close" aria-label="닫기">✕</button>
-        <button type="button" class="icon-btn" data-act="prev" aria-label="이전 쪽">‹</button>
+        <button type="button" class="icon-btn ${doc.pageCount > 1 ? '' : 'hidden'}" data-act="prev" aria-label="이전 쪽">‹</button>
         <span class="stage-title"></span>
-        <button type="button" class="icon-btn" data-act="next" aria-label="다음 쪽">›</button>
+        <button type="button" class="icon-btn ${doc.pageCount > 1 ? '' : 'hidden'}" data-act="next" aria-label="다음 쪽">›</button>
         <button type="button" class="icon-btn" data-act="out" aria-label="축소">－</button>
         <button type="button" class="icon-btn" data-act="in" aria-label="확대">＋</button>
         ${crop ? '<button type="button" class="icon-btn on" data-act="mode" title="선택 ↔ 이동">✂</button>' : ''}
       </div>
       <div class="stage"><div class="stage-inner ${crop ? 'crop' : ''}"><div class="sel" hidden></div></div></div>
       ${crop ? `<div class="stage-foot">
-        <span class="hint">그림 부분을 끌어서 선택하세요</span>
-        <button type="button" class="btn btn-sm" data-act="close">취소</button>
-        <button type="button" class="btn btn-sm btn-primary" data-act="save" disabled>이 부분 저장</button>
+        <span class="hint">${selHint}</span>
+        <button type="button" class="btn btn-sm" data-act="close">${labels.cancel || '취소'}</button>
+        <button type="button" class="btn btn-sm btn-primary" data-act="save" disabled>${labels.save || '이 부분 저장'}</button>
       </div>` : ''}`;
     document.body.appendChild(wrap);
     const stageEl = wrap.querySelector('.stage');
@@ -100,7 +101,7 @@ function openStage({ doc, page = 1, mode = 'view', box = null }) {
     };
     const load = async (n) => {
       cur = Math.min(doc.pageCount, Math.max(1, n));
-      titleEl.textContent = doc.pageCount > 1 ? `${cur} / ${doc.pageCount}쪽` : '원본';
+      titleEl.textContent = doc.pageCount > 1 ? `${cur} / ${doc.pageCount}쪽` : labels.title || '원본';
       if (canvas) { canvas.remove(); canvas.width = canvas.height = 0; canvas = null; }
       const spin = document.createElement('div');
       spin.className = 'spinner';
@@ -145,7 +146,7 @@ function openStage({ doc, page = 1, mode = 'view', box = null }) {
         e.target.closest('[data-act]').classList.toggle('on', selecting);
         e.target.closest('[data-act]').textContent = selecting ? '✂' : '✋';
         inner.classList.toggle('crop', selecting);
-        if (hint) hint.textContent = selecting ? '그림 부분을 끌어서 선택하세요' : '이동 모드: 화면을 밀거나 확대해서 위치를 맞춘 뒤 ✋를 눌러 선택 모드로';
+        if (hint) hint.textContent = selecting ? selHint : '이동 모드: 화면을 밀거나 확대해서 위치를 맞춘 뒤 ✋를 눌러 선택 모드로';
       } else if (act === 'save') {
         if (!canvas || !rect) return;
         const out = cropCanvas(canvas, rect.x0, rect.y0, rect.x1, rect.y1);
@@ -192,6 +193,12 @@ export async function viewOriginal(fileId, page) {
   try { doc = await openDoc(fileId); } catch (e) { toast(e.message, 'err'); return; }
   if (!doc) { toast('이 기기에는 원본 파일이 없어요. 문제집 화면에서 원본을 연결할 수 있어요.', 'err', 3800); return; }
   await openStage({ doc, page: page || 1, mode: 'view' });
+}
+
+/** 사진(Blob)에서 필요한 부분만 고르기 → {dataUrl, w, h, box} 또는 null(취소) */
+export function cropImage(blob, labels = {}) {
+  const doc = { pageCount: 1, render: async (n, side) => (await normalizeImage(blob, side)).canvas };
+  return openStage({ doc, page: 1, mode: 'crop', labels });
 }
 
 /** 원본에서 그림 영역 고르기 → {page, box, dataUrl, w, h} 또는 null */

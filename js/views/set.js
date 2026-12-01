@@ -88,7 +88,7 @@ export default async function setView(root, setId) {
     <div class="section-title">관리</div>
     <div class="action-grid">
       <a class="btn" href="#/edit/${esc(setId)}">✎ 문제·정답·해설 편집</a>
-      <a class="btn" href="#/import/${esc(setId)}">＋ 파일 더 읽기</a>
+      <a class="btn" href="#/import/${esc(setId)}">＋ 문제 더하기</a>
       <button type="button" class="btn" data-act="export">내보내기 (JSON)</button>
       <button type="button" class="btn" data-act="reset">풀이 기록 초기화</button>
       <button type="button" class="btn btn-danger" data-act="delete">문제집 삭제</button>
@@ -100,7 +100,7 @@ export default async function setView(root, setId) {
         const s = st(p);
         const icon = !s?.attempts ? '<span class="muted">·</span>' : s.lastResult === 'correct' ? '<span class="st-ok">○</span>' : '<span class="st-bad">✕</span>';
         return `<button type="button" class="prow" data-i="${i}"><span class="pnum">${esc(p.number || i + 1)}</span><span class="ptext">${esc(snippet(p))}</span><span class="pstat">${s?.starred ? '★ ' : ''}${s?.inWrong ? '<span class="badge badge-err">오답</span> ' : ''}${icon}</span></button>`;
-      }).join('') : '<div class="empty small">문제가 없어요. ＋ 파일 더 읽기나 편집에서 추가해 보세요.</div>'}
+      }).join('') : '<div class="empty small">문제가 없어요. ＋ 문제 더하기나 편집에서 추가해 보세요.</div>'}
     </div>`;
 
   const ids = (list) => list.map((p) => p.id);

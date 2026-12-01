@@ -441,7 +441,7 @@ export async function exportSet(setId) {
     source: set?.sourceName || '',
     problems: problems.map((p) => ({
       number: p.number, section: p.section, type: p.type, passage: p.passage, question: p.question,
-      choices: p.choices, multi: p.multi, answer: p.answer, explanation: p.explanation, page: p.page,
+      choices: p.choices, choiceN: p.choiceN, multi: p.multi, answer: p.answer, explanation: p.explanation, page: p.page,
       figures: (p.figureIds || []).map((id) => figs.get(id)?.dataUrl).filter(Boolean),
     })),
   };

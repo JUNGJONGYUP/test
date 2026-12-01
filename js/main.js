@@ -11,6 +11,7 @@ import editor from './views/editor.js';
 import solve from './views/solve.js';
 import wrong from './views/wrong.js';
 import settings from './views/settings.js';
+import note from './views/note.js';
 
 // [주소 패턴, 화면, 이름(body[data-view]), 아래 탭]
 const routes = [
@@ -20,6 +21,7 @@ const routes = [
   [/^#\/edit\/([\w-]+)(?:\/([\w-]+))?$/, editor, 'edit', 'home'],
   [/^#\/solve$/, solve, 'solve', ''],
   [/^#\/wrong$/, wrong, 'wrong', 'wrong'],
+  [/^#\/note(?:\/([\w-]+))?$/, note, 'note', 'wrong'],
   [/^#\/settings$/, settings, 'settings', 'settings'],
 ];
 

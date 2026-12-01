@@ -515,7 +515,7 @@ async function textChunk(ctx, text, lookahead, label) {
   log(ctx, `✓ 텍스트 ${label}: 문제 ${raws.length}개${keys.length ? ` · 정답/해설 ${keys.length}개` : ''}`);
 }
 
-async function toFigure(dataUrl) {
+export async function toFigure(dataUrl) {
   try {
     const blob = await (await fetch(dataUrl)).blob();
     const r = await normalizeImage(blob, 1400, 0.86);

@@ -1,11 +1,14 @@
-// 문제집 추가: 파일 선택 → 옵션 → AI 읽기 → 결과
+// 문제집 추가: 붙여넣어 바로 등록(AI 없이) · 파일 선택 → 옵션 → AI 읽기 → 결과
 import * as db from '../db.js';
-import { $, esc, uid, normText } from '../util.js';
-import { toast, confirmDialog } from '../ui.js';
+import { $, esc, uid, normText, debounce, copyText, downloadFile, plain, circled } from '../util.js';
+import { toast, confirmDialog, openModal } from '../ui.js';
 import { go, setLeaveGuard } from '../router.js';
-import { prepareSource, runExtraction, mergeAnswerKey, analyzeSource } from '../extract.js';
+import { prepareSource, runExtraction, mergeAnswerKey, analyzeSource, toFigure } from '../extract.js';
 import { listModels, pickModel, pickDefaultModel, PREFERRED_FALLBACKS, explainError } from '../gemini.js';
 import { startSession } from '../session.js';
+import { cleanProblem, TYPES, answerLabel, snippet, issuesOf } from '../model.js';
+import { renderInto } from '../render.js';
+import { looksLikeDirect, parseDirectText, AI_PROMPT, AI_PROMPT_ANSWERS, TEMPLATE_TEXT } from '../textformat.js';
 
 export default async function importer(root, setId) {
   const settings = await db.getSettings();
@@ -24,21 +27,93 @@ export default async function importer(root, setId) {
 
   root.innerHTML = `
     <div class="page-head"><a class="back" href="${setId ? `#/set/${esc(setId)}` : '#/'}">‹ ${setId ? esc(target.title) : '문제집'}</a></div>
-    <h1 style="margin-bottom:12px">${setId ? '파일 더 읽기' : '문제집 추가'}</h1>
-    ${setId ? `<p class="small muted">‘${esc(target.title)}’에 문제를 더하거나, 정답·해설 파일을 따로 올려 번호로 연결할 수 있어요.</p>` : ''}
-    ${!settings.geminiKey ? '<div class="notice">AI로 읽으려면 <a href="#/settings">설정</a>에서 Gemini API 키를 먼저 넣어 주세요. (JSON 백업 파일은 키 없이 가져올 수 있어요)</div>' : ''}
+    <h1 style="margin-bottom:12px">${setId ? '문제 더하기' : '문제집 추가'}</h1>
+    ${setId ? `<p class="small muted">‘${esc(target.title)}’에 문제를 더하거나, 정답·해설만 따로 넣어 번호로 연결할 수 있어요.</p>` : ''}
+    <div class="card" id="direct">
+      <div class="row nowrap"><h2 style="margin:0">✍️ 붙여넣어 바로 등록</h2><span class="spacer"></span><span class="badge badge-ok">AI 키 없이</span></div>
+      <ol class="steps small" style="margin:10px 0">
+        <li><b>명령어 복사</b>를 눌러 ChatGPT·Gemini·Claude 같은 채팅 AI에 붙여넣고, 문제집 사진이나 PDF를 같이 보내요.</li>
+        <li>AI가 써 준 결과 상자의 <b>복사</b> 버튼을 눌러요.</li>
+        <li>아래 칸에 붙여넣고 <b>미리보기</b>를 눌러요. 나눠서 받았으면 이어서 붙여넣으면 돼요.</li>
+      </ol>
+      <div class="row" style="margin-bottom:10px">
+        <button type="button" class="btn btn-sm" data-act="copyPrompt">📋 명령어 복사</button>
+        <button type="button" class="btn btn-sm" data-act="copyAnsPrompt">📋 정답·해설만 옮기는 명령어</button>
+        <button type="button" class="btn btn-sm btn-ghost" data-act="format">형식 보기</button>
+      </div>
+      <textarea id="pasteBox" class="paste-box" rows="7" spellcheck="false" autocomplete="off" placeholder="여기에 붙여넣기&#10;&#10;1. 문제 내용&#10;① 보기 1&#10;② 보기 2&#10;정답: ②&#10;해설: 해설 내용"></textarea>
+      <div class="row nowrap" style="margin-top:8px">
+        <span class="small muted" id="pasteInfo" style="flex:1;min-width:0"></span>
+        <button type="button" class="btn btn-sm btn-ghost hidden" data-act="clearPaste">지우기</button>
+        <button type="button" class="btn btn-primary" data-act="previewPaste" disabled>미리보기</button>
+      </div>
+    </div>
     <div class="card" id="pick">
+      <h2>📄 파일로 추가</h2>
+      ${!settings.geminiKey ? '<div class="small muted" style="margin-bottom:8px">PDF·사진을 AI로 읽으려면 <a href="#/settings">설정</a>에서 Gemini API 키가 필요해요. (바로 등록 형식 파일·JSON 백업은 키 없이 돼요)</div>' : ''}
       <label class="dropzone" id="drop">
         <input type="file" id="fileInput" accept=".pdf,.docx,.txt,.md,.json,image/*,application/pdf" multiple hidden>
         <div class="big">📄</div>
         <div><b>파일 고르기</b> 또는 여기로 끌어다 놓기</div>
-        <div class="small muted">PDF · Word(DOCX) · 텍스트 · 사진 · JSON<br>한글(HWP)은 한글에서 PDF로 저장해서 올려 주세요</div>
+        <div class="small muted">PDF·사진은 AI가 읽어요 · 바로 등록 형식으로 쓴 텍스트(.txt)·Word는 AI 없이 바로 등록돼요<br>JSON 백업 · 한글(HWP)은 PDF로 저장해서 올려 주세요</div>
       </label>
-      ${!setId ? '<div class="center" style="margin-top:10px"><button type="button" class="btn btn-ghost btn-sm" data-act="sample">예제 PDF로 시험해 보기</button></div>' : ''}
+      ${!setId ? '<div class="center" style="margin-top:10px"><button type="button" class="btn btn-ghost btn-sm" data-act="sample">예제 PDF로 AI 읽기 시험해 보기</button></div>' : ''}
     </div>
     <div class="card hidden" id="opts"></div>
     <div class="card hidden" id="run"></div>
     <div class="card hidden" id="done"></div>`;
+
+  // ---------------------------------------------------------------- 붙여넣어 바로 등록
+  const directEl = $('#direct', root);
+  if (resume) directEl.classList.add('hidden'); // 이어서 읽기 중에는 숨김
+  const box = $('#pasteBox', root);
+  const pasteInfo = $('#pasteInfo', root);
+  const draftKey = `pasteDraft:${setId || 'new'}`;
+  box.value = (await db.kvGet(draftKey, '')) || ''; // 채팅 앱을 오가다 화면이 새로 열려도 붙여넣은 글이 남도록
+  const saveDraft = debounce(() => { db.kvSet(draftKey, box.value).catch(() => {}); }, 400);
+  const refreshPaste = () => {
+    const t = box.value;
+    const btn = $('[data-act="previewPaste"]', directEl);
+    $('[data-act="clearPaste"]', directEl).classList.toggle('hidden', !t.trim());
+    if (!t.trim()) { pasteInfo.textContent = ''; btn.disabled = true; return; }
+    const r = parseDirectText(t);
+    const withAns = r.problems.filter((p) => p.answer).length;
+    if (r.problems.length) {
+      pasteInfo.innerHTML = `문제 <b>${r.problems.length}</b>개 · 정답 ${withAns}개${r.keys.length ? ` · 정답·해설만 ${r.keys.length}개` : ''}`;
+      btn.disabled = false;
+    } else if (r.keys.length) {
+      pasteInfo.textContent = target
+        ? `정답·해설 ${r.keys.length}개 — 같은 번호 문제에 연결해요`
+        : `정답·해설만 ${r.keys.length}개 있어요 — 문제집 화면의 [＋ 문제 더하기]에서 붙여넣어 주세요`;
+      btn.disabled = !target;
+    } else {
+      pasteInfo.textContent = '아직 문제를 찾지 못했어요 — “1. 문제”, “정답: ③” 꼴인지 확인해 주세요';
+      btn.disabled = true;
+    }
+  };
+  const refreshSoon = debounce(refreshPaste, 250);
+  box.addEventListener('input', () => { saveDraft(); refreshSoon(); });
+  refreshPaste();
+  directEl.addEventListener('click', async (e) => {
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'copyPrompt') {
+      if (await copyText(AI_PROMPT)) toast('명령어를 복사했어요. 채팅 AI에 붙여넣고 문제집 사진·PDF를 같이 보내세요', 'ok', 4000);
+      else toast('복사하지 못했어요. [형식 보기]에서 직접 복사해 주세요', 'err');
+    } else if (act === 'copyAnsPrompt') {
+      if (await copyText(AI_PROMPT_ANSWERS)) toast('정답·해설만 옮기는 명령어를 복사했어요. 결과는 문제집 화면의 [＋ 문제 더하기]에 붙여넣으면 번호로 연결돼요', 'ok', 5000);
+      else toast('복사하지 못했어요', 'err');
+    } else if (act === 'format') {
+      showFormat();
+    } else if (act === 'clearPaste') {
+      if (await confirmDialog('붙여넣은 내용을 지울까요?', { ok: '지우기' })) {
+        box.value = '';
+        db.kvDel(draftKey).catch(() => {});
+        refreshPaste();
+      }
+    } else if (act === 'previewPaste') {
+      renderDirect(parseDirectText(box.value), { name: '붙여넣은 글', fromPaste: true });
+    }
+  });
 
   const pickEl = $('#pick', root);
   const optsEl = $('#opts', root);
@@ -92,6 +167,9 @@ export default async function importer(root, setId) {
       return;
     }
     if (source.kind === 'json') return importJson(source);
+    if (source.kind === 'text' && looksLikeDirect(source.text)) {
+      return renderDirect(parseDirectText(source.text), { name: source.name, fromFile: true, images: source.images });
+    }
     source.resumeId = preset.resumeId || null;
     if (source.kind === 'pdf' || source.kind === 'images') {
       optsEl.innerHTML = '<div class="spinner"></div><p class="center small muted">페이지 모양을 살펴보는 중…</p>';
@@ -155,7 +233,11 @@ export default async function importer(root, setId) {
       </details>
       <div class="small muted" id="estimate" style="margin-bottom:10px"></div>
       <button type="button" class="btn btn-primary btn-block btn-big" id="startBtn" ${settings.geminiKey ? '' : 'disabled'}>AI로 문제 읽기 시작</button>
-      ${settings.geminiKey ? '' : '<div class="small center" style="margin-top:8px"><a href="#/settings">API 키 넣으러 가기 ›</a></div>'}`;
+      ${settings.geminiKey ? '' : '<div class="small center" style="margin-top:8px"><a href="#/settings">API 키 넣으러 가기 ›</a></div>'}
+      ${source.kind === 'text' ? '<div class="center" style="margin-top:8px"><button type="button" class="btn btn-ghost btn-sm" data-act="asDirect">AI 없이 바로 등록 형식으로 읽어 보기</button></div>' : ''}`;
+    optsEl.querySelector('[data-act="asDirect"]')?.addEventListener('click', () => {
+      renderDirect(parseDirectText(source.text), { name: source.name, fromFile: true, images: source.images });
+    });
 
     const estimate = () => {
       const el = $('#estimate', optsEl);
@@ -242,6 +324,7 @@ export default async function importer(root, setId) {
 
     optsEl.classList.add('hidden');
     pickEl.classList.add('hidden');
+    directEl.classList.add('hidden');
     runEl.classList.remove('hidden');
     runEl.innerHTML = `
       <h2>AI가 읽는 중…</h2>
@@ -308,6 +391,204 @@ export default async function importer(root, setId) {
     if (result.model && result.model !== s.model) await db.updateSettings({ model: result.model });
     runEl.classList.add('hidden');
     showDone(set, result, summary);
+  }
+
+  // ---------------------------------------------------------------- 바로 등록: 형식 안내·미리보기·저장
+  function showFormat() {
+    openModal({
+      title: '바로 등록 형식',
+      wide: true,
+      body: `
+        <p class="small">이 형식으로 쓴 글은 AI 없이 그대로 문제로 등록돼요. 채팅 AI에게 <b>명령어</b>를 주면 이 형식으로 만들어 주고, 직접 써도 돼요.</p>
+        <ul class="small fmt-rules">
+          <li>문제는 <b>1. 문제 내용</b>처럼 번호로 시작하고, 문제 사이는 빈 줄로 띄워요.</li>
+          <li>보기는 <b>①②③④⑤</b>로 한 줄에 하나씩 써요.</li>
+          <li><b>정답:</b> 객관식 ③ · 여러 개면 ②, ④ · OX는 O나 X · 단답형은 답1 | 답2</li>
+          <li><b>해설:</b> 여러 줄로 써도 돼요. 수식은 $x^2$, 표는 마크다운 표로 써요.</li>
+          <li>서술형은 <b>유형: 서술형</b> 줄을 넣고 정답에 모범답안을 써요.</li>
+          <li>여러 문제가 같이 보는 지문은 <b>[지문 3~4]</b>와 <b>[/지문]</b> 사이에 넣어요.</li>
+          <li><b>@제목:</b> 문제집 이름, <b>@단원:</b> 단원 이름 (선택)</li>
+          <li>정답·해설만 따로 넣을 땐 <b>1. 정답: ③</b> (다음 줄에 해설:) → 같은 번호 문제에 연결돼요.</li>
+          <li>그림이 필요한 문제는 <b>(그림 있음)</b>이라고 써 두고, 등록한 뒤 편집에서 그림을 붙이면 돼요.</li>
+        </ul>
+        <details class="small"><summary>예시 (빈 양식)</summary><pre class="fmt">${esc(TEMPLATE_TEXT)}</pre></details>
+        <details class="small"><summary>채팅 AI에게 줄 명령어</summary><pre class="fmt">${esc(AI_PROMPT)}</pre></details>
+        <details class="small"><summary>정답·해설만 옮기는 명령어</summary><pre class="fmt">${esc(AI_PROMPT_ANSWERS)}</pre></details>`,
+      actions: [
+        { label: '빈 양식 받기', onClick: () => { downloadFile('시험판-문제집-양식.txt', `﻿${TEMPLATE_TEXT}`, 'text/plain;charset=utf-8'); return false; } },
+        {
+          label: '명령어 복사',
+          primary: true,
+          onClick: async () => {
+            if (await copyText(AI_PROMPT)) toast('명령어를 복사했어요', 'ok');
+            else toast('복사하지 못했어요. 위 ‘채팅 AI에게 줄 명령어’를 펼쳐 길게 눌러 복사해 주세요', 'err', 4000);
+            return false;
+          },
+        },
+        { label: '닫기', value: null },
+      ],
+    });
+  }
+
+  function renderDirect(parsed, { name = '붙여넣은 글', fromFile = false, fromPaste = false, images = [] } = {}) {
+    optsEl.classList.remove('hidden');
+    doneEl.classList.add('hidden');
+    const items = parsed.problems.map((r) => {
+      const p = cleanProblem(r);
+      p.figureIds = (r.figs || []).filter((n) => images?.[n - 1]).map((n) => `img${n}`); // 미리보기용 표시
+      return p;
+    });
+    const n = items.length;
+    const k = parsed.keys.length;
+    const cnt = (f) => items.filter(f).length;
+    const byType = Object.entries(TYPES).map(([t, label]) => [label, cnt((p) => p.type === t)]).filter(([, c]) => c);
+    const noAns = cnt((p) => !p.answer);
+    const withExp = cnt((p) => p.explanation);
+    const withPassage = cnt((p) => p.passage);
+    const needFig = cnt((p) => issuesOf(p).includes('그림 필요'));
+    const unsure = cnt((p) => [p.question, p.passage, ...p.choices].some((t) => String(t || '').includes('[?]')));
+    const figCount = items.reduce((s, p) => s + p.figureIds.length, 0);
+    const canImport = n > 0 || (!!target && k > 0);
+    const defTitle = parsed.title || (fromFile ? name.replace(/\.[^.]+$/, '') : '');
+    optsEl.innerHTML = `
+      <h2>바로 등록 미리보기</h2>
+      <div class="small muted">${esc(name)} · AI 없이 그대로 등록해요</div>
+      ${n || k ? `<ul class="result-list">
+        ${n ? `<li>문제 <b>${n}</b>개 — ${byType.map(([l, c]) => `${l} ${c}`).join(' · ')}${figCount ? ` · 그림 ${figCount}개` : ''}</li>
+          <li>${noAns ? `<span class="st-bad">정답 없는 문제 ${noAns}개</span>` : '모든 문제에 정답이 있어요 ✓'} · 해설 있는 문제 ${withExp}개${withPassage ? ` · 지문 붙은 문제 ${withPassage}개` : ''}</li>` : ''}
+        ${needFig ? `<li class="st-bad">그림이 필요한 문제 ${needFig}개 — 등록한 뒤 편집에서 그림을 붙여 주세요</li>` : ''}
+        ${unsure ? `<li class="st-bad">[?] 표시(못 읽은 글자)가 있는 문제 ${unsure}개</li>` : ''}
+        ${k ? `<li>정답·해설만 있는 항목 <b>${k}</b>개 → ${target ? `‘${esc(target.title)}’의` : '이번에 넣는'} 같은 번호 문제에 연결해요 (이미 들어 있는 정답·해설은 그대로 둬요)</li>` : ''}
+      </ul>` : '<div class="notice err">문제를 찾지 못했어요. “1. 문제” 줄과 “정답: ②” 줄이 있는지 확인해 주세요. <a href="#" data-act="format">형식 보기</a></div>'}
+      ${!n && k && !target ? '<div class="notice small" style="margin-top:10px">정답·해설만 들어 있어요. 문제를 먼저 등록한 뒤, 그 문제집 화면의 <b>[＋ 문제 더하기]</b>에서 붙여넣으면 번호로 연결돼요.</div>' : ''}
+      ${parsed.warnings.length ? `<div class="notice small" style="margin-top:10px"><b>확인해 주세요</b><br>${parsed.warnings.map(esc).join('<br>')}</div>` : ''}
+      ${canImport && !target ? `<div class="field" style="margin-top:10px"><label for="dTitle">문제집 이름</label><input type="text" id="dTitle" value="${esc(defTitle)}" placeholder="예: 정보처리기사 필기 1회"></div>` : ''}
+      ${n ? `<details ${n <= 40 ? 'open' : ''} style="margin:6px 0 12px"><summary class="small">문제 목록 (${n}) — 눌러서 내용 확인</summary>
+        <div class="plist direct-list">${items.slice(0, 300).map((p, i) => `
+          <div class="prow" data-i="${i}" role="button" tabindex="0">
+            <span class="pnum">${esc(p.number || '-')}</span>
+            <span class="ptext"><span class="badge">${TYPES[p.type]}</span> ${esc(snippet(p, 60))}</span>
+            <span class="pstat ${p.answer ? 'st-ok' : 'st-bad'}">${p.answer ? esc(plain(answerLabel(p), 12)) : '정답 없음'}</span>
+          </div>`).join('')}${n > 300 ? `<div class="small muted center">… 외 ${n - 300}개</div>` : ''}</div>
+      </details>` : ''}
+      ${canImport ? `<button type="button" class="btn btn-primary btn-block btn-big" id="directGo">${target ? (n ? `‘${esc(target.title)}’에 문제 ${n}개 더하기` : `정답·해설 ${k}개 연결하기`) : `문제 ${n}개 등록하기`}</button>` : ''}
+      ${fromFile && source?.kind === 'text' ? '<div class="center" style="margin-top:8px"><button type="button" class="btn btn-ghost btn-sm" id="useAI">이 파일은 AI로 읽기</button></div>' : ''}`;
+
+    optsEl.querySelector('.direct-list')?.addEventListener('click', (e) => {
+      const row = e.target.closest('[data-i]');
+      if (row) showProblem(items[+row.dataset.i], parsed.problems[+row.dataset.i], images);
+    });
+    optsEl.querySelector('[data-act="format"]')?.addEventListener('click', (e) => { e.preventDefault(); showFormat(); });
+    $('#directGo', optsEl)?.addEventListener('click', () => importDirect(parsed, { name, images, fromPaste }));
+    $('#useAI', optsEl)?.addEventListener('click', () => renderOptions({}));
+    optsEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  async function showProblem(p, raw, images) {
+    const parts = [
+      p.passage && `> ${p.passage.replace(/\n/g, '\n> ')}`,
+      p.question,
+      p.type === 'mcq' ? p.choices.map((c, i) => `${circled(i + 1)} ${c}`).join('\n\n') : '',
+      `**정답:** ${p.answer ? answerLabel(p) : '(없음)'}${p.multi ? ' (모두 골라야 정답)' : ''}`,
+      p.explanation && `**해설:** ${p.explanation}`,
+    ].filter(Boolean);
+    const body = document.createElement('div');
+    body.className = 'md';
+    await renderInto(body, parts.join('\n\n'));
+    for (const n of raw?.figs || []) {
+      const url = images?.[n - 1]?.dataUrl;
+      if (!url) continue;
+      const img = document.createElement('img');
+      img.src = url;
+      img.alt = '그림';
+      img.style.cssText = 'max-width:100%;margin-top:8px';
+      body.appendChild(img);
+    }
+    openModal({ title: `${p.number ? `${p.number}번 · ` : ''}${TYPES[p.type]}`, wide: true, body });
+  }
+
+  async function importDirect(parsed, { name, images = [], fromPaste = false }) {
+    const btn = $('#directGo', optsEl);
+    const label = btn?.textContent;
+    if (btn) { btn.disabled = true; btn.textContent = '등록하는 중…'; }
+    try {
+      const title = ($('#dTitle', optsEl)?.value || '').trim() || parsed.title || `새 문제집 ${new Date().toLocaleDateString('ko-KR')}`;
+      const set = target ? { ...target } : { id: uid('s'), title, createdAt: Date.now(), sourceName: parsed.source || name, problemCount: 0, sources: [] };
+      const figures = [];
+      const cache = new Map();
+      const problems = [];
+      for (const r of parsed.problems) {
+        const p = cleanProblem(r);
+        p.id = uid('p');
+        p.page = null;
+        p.fileId = null;
+        for (const n of r.figs || []) {
+          const img = images?.[n - 1];
+          if (!img || !/^data:image\/(png|jpe?g|gif|webp|bmp)/i.test(img.dataUrl)) continue;
+          if (!cache.has(n)) cache.set(n, await toFigure(img.dataUrl));
+          const base = cache.get(n);
+          if (!base) continue;
+          const fig = { ...base, id: uid('f') }; // 문제마다 따로 (문제를 지우면 그림도 같이 지워지므로)
+          figures.push(fig);
+          p.figureIds.push(fig.id);
+        }
+        problems.push(p);
+      }
+      const src = { id: uid('src'), name, kind: 'text', done: [] };
+      const sum = await saveResult(set, src, { problems, figures, answerKey: parsed.keys, done: [], failed: [] });
+      if (!sum.saved) {
+        toast('등록할 문제가 없어요', 'err');
+        if (btn) { btn.disabled = false; btn.textContent = label; }
+        return;
+      }
+      if (fromPaste) {
+        box.value = '';
+        await db.kvDel(draftKey).catch(() => {});
+        refreshPaste();
+      }
+      const all = await db.getProblems(set.id);
+      showDirectDone(set, sum, all.filter((p) => issuesOf(p).includes('그림 필요')).length);
+    } catch (e) {
+      toast(`등록하지 못했어요: ${e.message}`, 'err', 5000);
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+    }
+  }
+
+  function showDirectDone(set, sum, figNeed) {
+    optsEl.classList.add('hidden');
+    doneEl.classList.remove('hidden');
+    const nothing = !sum.newCount && !sum.refilled && !sum.merged.answers && !sum.merged.explanations;
+    doneEl.innerHTML = `
+      <h2>${nothing ? '바뀐 게 없어요' : target ? '더했어요! 🎉' : '등록했어요! 🎉'}</h2>
+      <ul class="result-list">
+        ${sum.newCount ? `<li>새 문제 <b>${sum.newCount}</b>개${sum.figs ? ` · 그림 ${sum.figs}개` : ''} → ‘${esc(set.title)}’</li>` : ''}
+        ${sum.refilled ? `<li>이미 있던 문제 ${sum.refilled}개의 빈 칸을 채웠어요</li>` : ''}
+        ${sum.merged.answers || sum.merged.explanations ? `<li>번호로 연결: 정답 ${sum.merged.answers}개 · 해설 ${sum.merged.explanations}개</li>` : ''}
+        ${nothing ? '<li>이미 들어 있는 문제이거나, 연결할 같은 번호 문제를 찾지 못했어요.</li>' : ''}
+        <li>${sum.noAnswer ? `<span class="st-bad">정답 없는 문제 ${sum.noAnswer}개</span> — 편집에서 넣거나, 정답·해설만 따로 붙여넣어 연결할 수 있어요` : '모든 문제에 정답이 있어요 ✓'}</li>
+        ${figNeed ? `<li class="st-bad">그림이 필요한 문제 ${figNeed}개 — 편집의 ‘확인 필요’에서 그림을 붙여 주세요</li>` : ''}
+        ${sum.unsure ? `<li class="st-bad">[?] 표시가 있는 문제 ${sum.unsure}개 — 편집에서 고쳐 주세요</li>` : ''}
+        ${sum.missing?.length ? `<li class="st-bad">빠진 것 같은 번호: ${esc(sum.missing.slice(0, 15).join(', '))}${sum.missing.length > 15 ? ' …' : ''}</li>` : ''}
+      </ul>
+      <div class="action-grid" style="margin-top:12px">
+        <button type="button" class="btn btn-primary" data-act="solve">바로 풀기</button>
+        <a class="btn" href="#/set/${esc(set.id)}">문제집 보기</a>
+        <a class="btn" href="#/edit/${esc(set.id)}/issues">검토·수정하기</a>
+        <button type="button" class="btn" data-act="more">이어서 더 붙여넣기</button>
+      </div>`;
+    doneEl.querySelector('[data-act="solve"]').addEventListener('click', async () => {
+      const ps = await db.getProblems(set.id);
+      if (!ps.length) { toast('풀 문제가 없어요', 'err'); return; }
+      startSession({ title: set.title, pids: ps.map((p) => p.id), setId: set.id });
+    });
+    doneEl.querySelector('[data-act="more"]').addEventListener('click', () => {
+      if (setId === set.id) {
+        doneEl.classList.add('hidden');
+        directEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        box.focus();
+      } else go(`#/import/${set.id}`);
+    });
+    doneEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   async function saveResult(set, src, result) {
@@ -382,7 +663,8 @@ export default async function importer(root, setId) {
         <b>잘 안 읽힐 때 해 볼 것</b><br>
         · 고급 설정에서 <b>한 번에 보낼 쪽 수를 1쪽</b>으로, 2단 편집이면 <b>모든 쪽을 2단으로 나눠 읽기</b><br>
         · 설정에서 <b>다른 AI 모델</b>로 바꿔 보기 (예: Gemini 4 계열이나 다른 Flash 모델)<br>
-        · 스캔 상태가 나쁘면 300dpi 이상으로 다시 스캔하거나, 휴대폰으로 한 쪽씩 반듯하게 찍은 사진으로 올리기
+        · 스캔 상태가 나쁘면 300dpi 이상으로 다시 스캔하거나, 휴대폰으로 한 쪽씩 반듯하게 찍은 사진으로 올리기<br>
+        · 그래도 안 되면 위의 <b>붙여넣어 바로 등록</b>: 채팅 AI(ChatGPT·Gemini·Claude)에 명령어와 파일을 주고, 받은 결과를 붙여넣기
       </div>`;
     if (!sum.saved) {
       doneEl.innerHTML = `
@@ -404,7 +686,7 @@ export default async function importer(root, setId) {
         ${sum.merged.answers || sum.merged.explanations ? `<li>정답표에서 번호로 연결: 정답 ${sum.merged.answers}개 · 해설 ${sum.merged.explanations}개</li>` : ''}
         <li>${sum.noAnswer ? `<span class="st-bad">정답 없는 문제 ${sum.noAnswer}개</span> — 편집에서 넣어 주세요` : '모든 문제에 정답이 있어요 ✓'}</li>
         ${sum.unsure ? `<li class="st-bad">글자를 확실히 못 읽은 문제 ${sum.unsure}개 ([?] 표시) — 편집의 ‘확인 필요’에서 고쳐 주세요</li>` : ''}
-        ${sum.missing?.length ? `<li class="st-bad">빠진 것 같은 번호: ${esc(sum.missing.slice(0, 15).join(', '))}${sum.missing.length > 15 ? ' …' : ''} — 그 쪽을 [＋ 파일 더 읽기]로 다시 읽거나 편집에서 추가</li>` : ''}
+        ${sum.missing?.length ? `<li class="st-bad">빠진 것 같은 번호: ${esc(sum.missing.slice(0, 15).join(', '))}${sum.missing.length > 15 ? ' …' : ''} — 그 쪽을 [＋ 문제 더하기]로 다시 읽거나 편집에서 추가</li>` : ''}
         ${result.failed.length ? `<li class="st-bad">읽지 못한 부분: ${esc(result.failed.join(', '))}쪽 — 문제집 화면의 [이어서 읽기]로 다시 시도</li>` : ''}
       </ul>
       ${notesHtml}

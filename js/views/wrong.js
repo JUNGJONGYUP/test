@@ -34,8 +34,19 @@ export default async function wrong(root) {
   const doneGroups = group(graduated);
   const allIds = groups.flatMap((g) => g.items.map((x) => x.p.id));
 
+  const writeCard = `
+    <a class="card quick" href="#/note">
+      <div class="q-icon">✍️</div>
+      <div class="q-body">
+        <div class="q-title">틀린 문제 적기</div>
+        <div class="small muted">종이 문제집 등에서 틀린 문제를 적거나 찍어서 넣어요</div>
+      </div>
+      <span class="btn btn-sm">적기 ›</span>
+    </a>`;
+
   root.innerHTML = `
     <div class="page-head"><h1>오답노트</h1></div>
+    ${writeCard}
     ${allIds.length ? `
       <div class="card">
         <div><b style="font-size:1.5rem">${allIds.length}</b> 문제</div>
@@ -63,7 +74,7 @@ export default async function wrong(root) {
       <div class="card empty">
         <div style="font-size:2.4rem">🎉</div>
         <p>오답노트가 비어 있어요.</p>
-        <p class="small">문제를 풀다가 틀리면 여기에 자동으로 모여요.</p>
+        <p class="small">문제를 풀다가 틀리면 여기에 자동으로 모여요.<br>종이 문제집에서 틀린 문제는 위의 <b>틀린 문제 적기</b>로 넣을 수 있어요.</p>
       </div>`}
     ${graduated.length ? `
       <details class="card">

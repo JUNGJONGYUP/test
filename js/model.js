@@ -21,7 +21,10 @@ export function cleanProblem(r = {}) {
   const choices = type === 'mcq' && Array.isArray(r.choices)
     ? r.choices.map((c) => String(c ?? '').replace(CHOICE_PREFIX, '').trim()).filter((c, i, arr) => c || i < arr.length - 1)
     : [];
+  // 보기 내용 없이 번호만 고르는 문제(보기가 사진 속에 있음)의 보기 수
+  const choiceN = type === 'mcq' && !choices.length && +r.choiceN >= 2 && +r.choiceN <= 10 ? Math.round(+r.choiceN) : 0;
   return {
+    ...(choiceN ? { choiceN } : {}),
     number: String(r.number ?? '').trim(),
     section: String(r.section ?? '').trim(),
     type,
@@ -38,7 +41,7 @@ export function cleanProblem(r = {}) {
 }
 
 export function choiceCount(p) {
-  return p.choices?.length || Math.max(5, ...parseNums(p.answer));
+  return p.choices?.length || Math.max(p.choiceN >= 2 ? p.choiceN : 5, ...parseNums(p.answer));
 }
 
 /** 화면에 보여 줄 정답 표기 */
@@ -81,10 +84,14 @@ export function issuesOf(p) {
   const out = [];
   if (!p.question?.trim() && !p.passage?.trim() && !p.figureIds?.length) out.push('문제 내용 없음');
   if (!p.answer) out.push('정답 없음');
-  if (p.type === 'mcq' && p.choices.length < 2) out.push('보기 확인');
+  if (p.type === 'mcq' && (p.choices?.length || 0) < 2 && !(p.choiceN >= 2)) out.push('보기 확인');
   if ([p.question, p.passage, ...(p.choices || [])].some((t) => String(t || '').includes('[?]'))) out.push('읽기 불확실');
+  if (!p.figureIds?.length && [p.question, p.passage].some((t) => FIG_NEEDED.test(String(t || '')))) out.push('그림 필요');
   return out;
 }
+
+// 바로 등록 형식에서 "(그림 있음)" 또는 Word의 [그림 N] 자리 표시
+const FIG_NEEDED = /\(\s*그림\s*있음\s*\)|\[\s*그림\s*\d*\s*\]/;
 
 export function snippet(p, n = 70) {
   return plain(p.question || p.passage || (p.figureIds?.length ? '(그림 문제)' : ''), n) || '(내용 없음)';

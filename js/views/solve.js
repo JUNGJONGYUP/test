@@ -1,7 +1,7 @@
 // 문제 풀이: 한 문제씩 → 채점 → 정답 표시 → 틀리면 해설 자동 펼침 → 오답노트 기록
 import * as db from '../db.js';
 import { $, $$, esc, circled, parseNums, parseOX, fmtClock, fmtDuration } from '../util.js';
-import { toast, zoomImage } from '../ui.js';
+import { toast, zoomImage, openModal } from '../ui.js';
 import { go } from '../router.js';
 import { md, mdInline } from '../render.js';
 import { TYPES, grade, answerLabel, choiceCount, snippet } from '../model.js';
@@ -299,13 +299,44 @@ export default async function solve(root) {
         <details class="explain" ${openExplain ? 'open' : ''}>
           <summary>해설</summary>
           <div class="md" id="explain"></div>
+          <div class="explain-tools"><button type="button" class="btn btn-ghost btn-sm" data-act="write-exp">${expBtnLabel(p)}</button></div>
         </details>
       </div>`;
     if (p.type === 'essay') $('#modelAnswer', fb).innerHTML = p.answer ? `<b>모범답안</b>${await md(p.answer)}` : '<span class="muted">등록된 모범답안이 없어요.</span>';
-    $('#explain', fb).innerHTML = p.explanation
-      ? await md(p.explanation)
-      : `<p class="muted">등록된 해설이 없어요. <a href="#/edit/${esc(p.setId)}/${esc(p.id)}">해설 쓰기</a></p>`;
+    $('#explain', fb).innerHTML = await explainHtml(p);
     if (fresh) fb.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  const expBtnLabel = (p) => (p.explanation ? '✏️ 해설 고치기' : '✏️ 해설 쓰기');
+  const explainHtml = async (p) => (p.explanation
+    ? md(p.explanation)
+    : '<p class="muted">등록된 해설이 없어요. 아래 ‘해설 쓰기’로 직접 적어 둘 수 있어요.</p>');
+
+  /** 풀던 자리에서 바로 해설 쓰기·고치기 */
+  async function writeExplanation() {
+    const p = cur();
+    if (!p) return;
+    const v = await openModal({
+      title: p.explanation ? '해설 고치기' : '해설 쓰기',
+      body: `<textarea id="expInput" rows="9" placeholder="왜 이게 답인지, 내가 왜 틀렸는지 적어 두면 복습할 때 좋아요"></textarea>
+        <div class="small muted" style="margin-top:6px">수식은 $x^2$처럼, 표는 마크다운 표(| 칸 | 칸 |)로 쓸 수 있어요.</div>`,
+      onMount: (b) => {
+        const t = $('#expInput', b);
+        t.value = p.explanation || '';
+        setTimeout(() => t.focus(), 60);
+      },
+      actions: [{ label: '취소', value: null }, { label: '저장', primary: true, value: (b) => $('#expInput', b).value }],
+    });
+    if (v == null || v.trim() === String(p.explanation || '').trim()) return;
+    p.explanation = v.trim();
+    await db.saveProblems([p]);
+    if (cur() === p) {
+      const el = $('#explain', root);
+      if (el) el.innerHTML = await explainHtml(p);
+      const btn = $('[data-act="write-exp"]', root);
+      if (btn) btn.textContent = expBtnLabel(p);
+    }
+    toast('해설을 저장했어요', 'ok');
   }
 
   async function next() {
@@ -473,6 +504,7 @@ export default async function solve(root) {
     else if (act === 'prev') await prev();
     else if (act === 'skip') await next();
     else if (act === 'override') await override();
+    else if (act === 'write-exp') await writeExplanation();
     else if (act === 'self-correct') await selfGrade(true);
     else if (act === 'self-wrong') await selfGrade(false);
     else if (act === 'original') { const p = cur(); viewOriginal(p.fileId, p.page); }
