@@ -586,13 +586,8 @@ export default async function solve(root) {
     switch (rec.result) {
       case 'correct':
         cls = 'ok'; title = '⭕ 정답이에요!';
-        if (rec.overridden) {
-          sub = rec.addedAnswer
-            ? `직접 정답으로 처리했어요. 이제 ‘<b>${esc(rec.addedAnswer)}</b>’도 정답으로 인정돼요.
-               <div class="small muted" style="margin-top:4px">인정되는 답: ${esc(ansText)}</div>
-               <button type="button" class="btn btn-ghost btn-sm" data-act="unaccept" style="margin-top:4px">인정 답에서 빼기</button>`
-            : '직접 정답으로 처리했어요';
-        } else if (p.type === 'short') sub = `정답: <b>${esc(ansText)}</b>`;
+        if (rec.overridden) sub = overriddenHtml(p, rec, ansText);
+        else if (p.type === 'short') sub = `정답: <b>${esc(ansText)}</b>`;
         break;
       case 'wrong':
         cls = 'bad'; title = '❌ 틀렸어요';
@@ -610,8 +605,7 @@ export default async function solve(root) {
       <div class="feedback ${cls}">
         <div class="fb-title">${title}</div>
         ${sub ? `<div class="fb-answer">${sub}</div>` : ''}
-        ${p.type === 'short' && rec.result === 'wrong' && String(rec.input || '').trim() ? `<button type="button" class="btn btn-sm" data-act="override" style="margin-top:8px">사실 맞게 썼어요 → 정답 처리</button>
-          <div class="tiny muted" style="margin-top:4px">누르면 ‘${esc(String(rec.input).trim())}’도 이 문제의 정답으로 더해서 다음부터는 바로 정답이 돼요</div>` : ''}
+        ${overrideHtml(p, rec)}
         ${p.type === 'essay' ? `<div class="preview-box md" id="modelAnswer" style="margin-top:8px"></div>` : ''}
         ${p.type === 'essay' && rec.result === 'self-pending' ? '<div class="grid-2" style="margin-top:10px"><button type="button" class="btn" data-act="self-wrong">❌ 틀렸어요</button><button type="button" class="btn btn-primary" data-act="self-correct">⭕ 맞았어요</button></div>' : ''}
         <details class="explain" ${openExplain ? 'open' : ''}>
@@ -707,43 +701,116 @@ export default async function solve(root) {
       stats.set(p.id, stat);
       rec.result = 'correct';
       rec.overridden = true;
-      // 직접 정답 처리한 답을 이 문제의 인정 답에 더해서, 다음부터는 바로 정답으로 채점
-      const added = addAccepted(p, rec.input);
-      if (added) {
-        rec.addedAnswer = added;
+      // 직접 정답 처리한 답을 이 문제의 정답에 반영해서, 다음부터는 바로 정답으로 채점
+      const ch = acceptAnswer(p, rec);
+      if (ch) {
+        rec.answerChange = ch;
         await db.saveProblems([p]);
       }
       await save();
       await applyResult(p, rec, false);
       updateMain();
-      toast(added ? `‘${added}’도 정답으로 인정하도록 더했어요` : '정답으로 처리했어요', 'ok', 3000);
+      let msg = '정답으로 처리했어요';
+      if (ch?.kind === 'add') msg = `${ch.text != null ? `‘${ch.text}’` : numLabels(ch.nums)}도 정답으로 인정하도록 더했어요`;
+      else if (ch) msg = `이 문제의 정답을 바꿨어요 → ${ch.text ?? numLabels(ch.nums)}`;
+      toast(msg, 'ok', 3000);
     } finally {
       busy = false;
     }
   }
 
-  /** 단답형 인정 답(답1 | 답2)에 새 답 더하기. 더했으면 그 답, 이미 있으면 '' */
-  function addAccepted(p, input) {
-    const v = String(input || '').replace(/[|\n]/g, ' ').replace(/\s+/g, ' ').trim();
-    if (!v || p.type !== 'short') return '';
-    const list = splitAccepted(p.answer);
-    if (list.some((a) => normText(a) === normText(v))) return '';
-    p.answer = [...list, v].join(' | ');
-    return v;
+  /**
+   * 정답 처리한 답을 문제의 정답에 반영. 바꾼 내용(되돌리기용) 또는 null
+   * - 단답형: 인정 답(답1 | 답2)에 더하기
+   * - 객관식(하나 고르기): 고른 번호도 정답으로 인정(둘 중 하나만 골라도 정답)
+   * - 객관식(모두 고르기)·OX: 정답이 하나뿐이라 고른 답으로 바꾸기
+   */
+  function acceptAnswer(p, rec) {
+    const prev = p.answer;
+    if (p.type === 'short') {
+      const v = String(rec.input || '').replace(/[|\n]/g, ' ').replace(/\s+/g, ' ').trim();
+      const list = splitAccepted(p.answer);
+      if (!v || list.some((a) => normText(a) === normText(v))) return null;
+      p.answer = [...list, v].join(' | ');
+      return { kind: 'add', text: v, prev };
+    }
+    if (p.type === 'mcq') {
+      const chosen = [...new Set((rec.choice || []).map(Number).filter((n) => n > 0))].sort((a, b) => a - b);
+      if (!chosen.length) return null;
+      if (p.multi) {
+        p.answer = chosen.join(',');
+        return { kind: 'replace', nums: chosen, prev };
+      }
+      const nums = parseNums(p.answer);
+      if (nums.includes(chosen[0])) return null;
+      p.answer = [...nums, chosen[0]].sort((a, b) => a - b).join(',');
+      return { kind: 'add', nums: [chosen[0]], prev };
+    }
+    if (p.type === 'ox') {
+      const v = rec.choice?.[0];
+      if (!v || parseOX(p.answer) === v) return null;
+      p.answer = v;
+      return { kind: 'replace', text: v, prev };
+    }
+    return null;
   }
 
-  /** 정답 처리하면서 더한 인정 답을 다시 빼기 (이번 채점 결과는 그대로) */
-  async function unaccept() {
+  const answerChangeOf = (rec) => rec?.answerChange || (rec?.addedAnswer ? { kind: 'add', text: rec.addedAnswer } : null);
+
+  /** 틀린 답 아래 '정답 처리' 버튼과, 누르면 무엇이 바뀌는지 */
+  function overrideHtml(p, rec) {
+    if (rec.result !== 'wrong') return '';
+    let hint = '';
+    if (p.type === 'short') {
+      const v = String(rec.input || '').trim();
+      if (!v) return '';
+      hint = `누르면 ‘${esc(v)}’도 이 문제의 정답으로 더해서 다음부터는 바로 정답이 돼요`;
+    } else if (p.type === 'mcq') {
+      const chosen = (rec.choice || []).map(Number);
+      if (!chosen.length) return '';
+      hint = p.multi
+        ? `누르면 이 문제의 정답이 바뀌어요 → ${numLabels(chosen)} (다음부터는 이렇게 골라야 정답)`
+        : `누르면 ${numLabels(chosen)}도 정답으로 인정해서 다음부터는 바로 정답이 돼요`;
+    } else if (p.type === 'ox') {
+      if (!rec.choice?.[0]) return '';
+      hint = `누르면 이 문제의 정답이 바뀌어요 → ${esc(rec.choice[0])}`;
+    } else return '';
+    return `<button type="button" class="btn btn-sm" data-act="override" style="margin-top:8px">${p.type === 'short' ? '사실 맞게 썼어요' : '사실 맞게 골랐어요'} → 정답 처리</button>
+      <div class="tiny muted" style="margin-top:4px">${hint}</div>`;
+  }
+
+  /** 정답 처리한 뒤 보여 줄 안내 + 되돌리기 */
+  function overriddenHtml(p, rec, ansText) {
+    const ch = answerChangeOf(rec);
+    if (!ch) return '직접 정답으로 처리했어요';
+    let msg;
+    if (ch.kind === 'add' && ch.text != null) {
+      msg = `이제 ‘<b>${esc(ch.text)}</b>’도 정답으로 인정돼요.<div class="small muted" style="margin-top:4px">인정되는 답: ${esc(ansText)}</div>`;
+    } else if (ch.kind === 'add') {
+      msg = `이제 <b>${numLabels(ch.nums)}</b>도 정답으로 인정돼요.<div class="small muted" style="margin-top:4px">정답: ${esc(ansText)} (이 중 하나만 골라도 정답)</div>`;
+    } else {
+      const before = p.type === 'ox' ? parseOX(ch.prev) : numLabels(parseNums(ch.prev));
+      msg = `이 문제의 정답을 바꿨어요 → <b>${esc(ch.text ?? numLabels(ch.nums))}</b>${before ? ` <span class="small muted">(원래 ${esc(before)})</span>` : ''}`;
+    }
+    return `직접 정답으로 처리했어요. ${msg}
+      <div><button type="button" class="btn btn-ghost btn-sm" data-act="undo-accept" style="margin-top:4px">${ch.kind === 'add' ? '인정 답에서 빼기' : '원래 정답으로 되돌리기'}</button></div>`;
+  }
+
+  /** 정답 처리로 바꾼 정답을 되돌리기 (이번 채점 결과는 그대로) */
+  async function undoAccept() {
     const p = cur();
     const rec = session.results[p.id];
-    if (!rec?.addedAnswer || busy) return;
-    const removed = rec.addedAnswer;
-    p.answer = splitAccepted(p.answer).filter((a) => normText(a) !== normText(removed)).join(' | ');
+    const ch = answerChangeOf(rec);
+    if (!ch || busy) return;
+    if (ch.kind === 'add' && ch.text != null) p.answer = splitAccepted(p.answer).filter((a) => normText(a) !== normText(ch.text)).join(' | ');
+    else if (ch.kind === 'add') p.answer = parseNums(p.answer).filter((n) => !ch.nums.includes(n)).join(',');
+    else p.answer = ch.prev;
+    delete rec.answerChange;
     delete rec.addedAnswer;
     await db.saveProblems([p]);
     await save();
     await applyResult(p, rec, false);
-    toast(`‘${removed}’는 인정 답에서 뺐어요 (이번 채점은 정답 그대로)`);
+    toast(ch.kind === 'add' ? '인정 답에서 뺐어요 (이번 채점은 정답 그대로)' : '원래 정답으로 되돌렸어요 (이번 채점은 정답 그대로)');
   }
 
   async function summary() {
@@ -861,7 +928,7 @@ export default async function solve(root) {
     else if (act === 'prev') await prev();
     else if (act === 'skip') await next();
     else if (act === 'override') await override();
-    else if (act === 'unaccept') await unaccept();
+    else if (act === 'undo-accept' || act === 'unaccept') await undoAccept();
     else if (act === 'write-exp') await writeExplanation();
     else if (act === 'shuffle') {
       settings.shuffleChoices = !settings.shuffleChoices;
