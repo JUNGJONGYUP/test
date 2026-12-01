@@ -34,19 +34,18 @@ export default async function wrong(root) {
   const doneGroups = group(graduated);
   const allIds = groups.flatMap((g) => g.items.map((x) => x.p.id));
 
-  const writeCard = `
+  const addCard = `
     <a class="card quick" href="#/note">
-      <div class="q-icon">✍️</div>
+      <div class="q-icon">📥</div>
       <div class="q-body">
-        <div class="q-title">틀린 문제 적기</div>
-        <div class="small muted">종이 문제집 등에서 틀린 문제를 적거나 찍어서 넣어요</div>
+        <div class="q-title">틀린 문제 직접 넣기</div>
+        <div class="small muted">종이 문제집에서 틀린 문제를 글·사진으로 넣어요</div>
       </div>
-      <span class="btn btn-sm">적기 ›</span>
+      <span class="btn btn-sm">넣기 ›</span>
     </a>`;
 
   root.innerHTML = `
     <div class="page-head"><h1>오답노트</h1></div>
-    ${writeCard}
     ${allIds.length ? `
       <div class="card">
         <div><b style="font-size:1.5rem">${allIds.length}</b> 문제</div>
@@ -55,16 +54,23 @@ export default async function wrong(root) {
           <button type="button" class="btn btn-primary" data-act="all">전체 풀기</button>
           <button type="button" class="btn" data-act="all-random">섞어서 풀기</button>
         </div>
+        <button type="button" class="btn btn-block" style="margin-top:8px" data-act="kk-all">✍️ 깜지 쓰고 풀기</button>
+        <div class="tiny muted center" style="margin-top:6px">문제와 정답을 보고 여러 번 써 본 다음, 정답을 가리고 풀어요</div>
       </div>
+      ${addCard}
       ${groups.map((g) => `
         <div class="section-title">${esc(g.set.title)} · ${g.items.length}문제</div>
         <div class="card">
-          <button type="button" class="btn btn-sm" data-act="set" data-set="${esc(g.set.id)}">이 문제집 오답만 풀기</button>
+          <div class="row">
+            <button type="button" class="btn btn-sm" data-act="set" data-set="${esc(g.set.id)}">이 문제집 오답만 풀기</button>
+            <button type="button" class="btn btn-sm" data-act="kk-set" data-set="${esc(g.set.id)}">✍️ 깜지</button>
+          </div>
           <div class="plist" style="margin-top:6px">
             ${g.items.map(({ p, s }) => `
               <div class="prow">
                 <span class="pnum">${esc(p.number || '')}</span>
                 <span class="ptext">${esc(snippet(p))}<div class="tiny muted">✕ ${s.wrongCount || 1}번 틀림${s.lastWrongAt ? ` · ${fmtAgo(s.lastWrongAt)}` : ''}${s.streak ? ` · 연속 ${s.streak}번 맞힘` : ''}</div></span>
+                <button type="button" class="btn btn-ghost btn-sm" data-act="kk-one" data-pid="${esc(p.id)}" title="깜지 쓰고 풀기" aria-label="깜지 쓰고 풀기">✍️</button>
                 <button type="button" class="btn btn-ghost btn-sm" data-act="one" data-pid="${esc(p.id)}">풀기</button>
                 <button type="button" class="btn btn-ghost btn-sm" data-act="remove" data-pid="${esc(p.id)}" title="오답노트에서 빼기">빼기</button>
               </div>`).join('')}
@@ -74,8 +80,9 @@ export default async function wrong(root) {
       <div class="card empty">
         <div style="font-size:2.4rem">🎉</div>
         <p>오답노트가 비어 있어요.</p>
-        <p class="small">문제를 풀다가 틀리면 여기에 자동으로 모여요.<br>종이 문제집에서 틀린 문제는 위의 <b>틀린 문제 적기</b>로 넣을 수 있어요.</p>
-      </div>`}
+        <p class="small">문제를 풀다가 틀리면 여기에 자동으로 모여요.<br>틀린 문제는 <b>✍️ 깜지 쓰고 풀기</b>로 여러 번 써 보며 외울 수 있어요.</p>
+      </div>
+      ${addCard}`}
     ${graduated.length ? `
       <details class="card">
         <summary><b>복습 완료한 문제 ${graduated.length}개</b> <span class="small muted">(예전에 틀렸다가 맞힌 문제)</span></summary>
@@ -101,6 +108,13 @@ export default async function wrong(root) {
       startSession({ title: `${g.set.title} · 오답노트`, pids: g.items.map((x) => x.p.id), mode: 'wrong', setId: g.set.id });
     } else if (act === 'one') {
       startSession({ title: '오답노트', pids: [b.dataset.pid], mode: 'wrong' });
+    } else if (act === 'kk-all') {
+      startSession({ title: '오답노트 · 깜지', pids: allIds, mode: 'wrong', kkamji: true });
+    } else if (act === 'kk-set') {
+      const g = groups.find((x) => x.set.id === b.dataset.set);
+      startSession({ title: `${g.set.title} · 깜지`, pids: g.items.map((x) => x.p.id), mode: 'wrong', setId: g.set.id, kkamji: true });
+    } else if (act === 'kk-one') {
+      startSession({ title: '오답노트 · 깜지', pids: [b.dataset.pid], mode: 'wrong', kkamji: true });
     } else if (act === 'remove' || act === 'readd') {
       const p = probs.get(b.dataset.pid);
       if (!p) return;

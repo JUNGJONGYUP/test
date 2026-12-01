@@ -1,6 +1,6 @@
 // 문제 풀이: 한 문제씩 → 채점 → 정답 표시 → 틀리면 해설 자동 펼침 → 오답노트 기록
 import * as db from '../db.js';
-import { $, $$, esc, circled, parseNums, parseOX, fmtClock, fmtDuration } from '../util.js';
+import { $, $$, esc, circled, parseNums, parseOX, fmtClock, fmtDuration, splitAccepted, plain, normText, debounce } from '../util.js';
 import { toast, zoomImage, openModal } from '../ui.js';
 import { go } from '../router.js';
 import { md, mdInline } from '../render.js';
@@ -9,6 +9,101 @@ import { viewOriginal, hasOriginal } from '../viewer.js';
 import { startSession } from '../session.js';
 
 const DONE_RESULTS = new Set(['correct', 'wrong', 'unknown', 'self-correct', 'self-wrong', 'self-pending']);
+const KK_PASS = 0.9; // 자판 깜지: 이만큼 같으면 한 번 쓴 것으로
+
+/** 두 글자열이 얼마나 같은지 0~1 (편집 거리 기준) */
+function similarity(a, b) {
+  if (a === b) return 1;
+  if (!a || !b) return 0;
+  a = a.slice(0, 3000);
+  b = b.slice(0, 3000);
+  const m = a.length;
+  const n = b.length;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const row = [i];
+    const ca = a.charCodeAt(i - 1);
+    for (let j = 1; j <= n; j++) row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (ca === b.charCodeAt(j - 1) ? 0 : 1));
+    prev = row;
+  }
+  return 1 - prev[n] / Math.max(m, n);
+}
+
+/** 손글씨 칸: 손가락·펜·마우스로 쓰기 (펜은 누르는 힘에 따라 굵기) */
+function makePad(canvas, onChange) {
+  const ctx = canvas.getContext('2d');
+  let inked = false;
+  let drawing = false;
+  let last = null;
+  const fit = () => {
+    const r = canvas.getBoundingClientRect();
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    const w = Math.max(1, Math.round(r.width * dpr));
+    const h = Math.max(1, Math.round(r.height * dpr));
+    if (canvas.width === w && canvas.height === h) return;
+    canvas.width = w;
+    canvas.height = h;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (inked) { inked = false; onChange?.(); }
+  };
+  const pos = (e) => {
+    const r = canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const width = (e) => (e.pointerType === 'pen' && e.pressure > 0 ? 1.3 + e.pressure * 2.5 : 2.6);
+  const down = (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    fit();
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* 무시 */ }
+    drawing = true;
+    last = pos(e);
+    ctx.strokeStyle = ctx.fillStyle = getComputedStyle(canvas).color || '#111';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.arc(last.x, last.y, width(e) / 2, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  const move = (e) => {
+    if (!drawing) return;
+    e.preventDefault();
+    const list = e.getCoalescedEvents?.();
+    for (const ev of list?.length ? list : [e]) {
+      const pt = pos(ev);
+      ctx.lineWidth = width(ev);
+      ctx.beginPath();
+      ctx.moveTo(last.x, last.y);
+      ctx.lineTo(pt.x, pt.y);
+      ctx.stroke();
+      last = pt;
+    }
+    if (!inked) { inked = true; onChange?.(); }
+  };
+  const up = () => {
+    if (drawing && !inked) { inked = true; onChange?.(); }
+    drawing = false;
+    last = null;
+  };
+  canvas.addEventListener('pointerdown', down);
+  canvas.addEventListener('pointermove', move);
+  canvas.addEventListener('pointerup', up);
+  canvas.addEventListener('pointercancel', up);
+  const ro = new ResizeObserver(fit);
+  ro.observe(canvas);
+  fit();
+  return {
+    inked: () => inked,
+    clear: () => {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.restore();
+      inked = false;
+    },
+    destroy: () => ro.disconnect(),
+  };
+}
 
 export default async function solve(root) {
   const session = await db.kvGet('session');
@@ -28,6 +123,15 @@ export default async function solve(root) {
   let sel = new Set();
   let graded = null;
   let busy = false;
+  // 깜지 설정: 손글씨/자판, 쓸 내용(a 정답만 · qa 문제+정답 · qae 해설까지), 횟수
+  const kkPrefs = {
+    mode: matchMedia('(pointer: coarse)').matches ? 'hand' : 'type',
+    content: 'qa',
+    target: 3,
+    ...((await db.kvGet('kkamjiPrefs', null)) || {}),
+  };
+  let inKk = false;
+  let pad = null;
 
   const save = () => db.kvSet('session', session);
   const cur = () => probs.get(session.pids[session.index]);
@@ -107,18 +211,15 @@ export default async function solve(root) {
     const rec = session.results[p.id];
     graded = rec && DONE_RESULTS.has(rec.result) ? rec : null;
     sel = new Set(graded?.choice || []);
+    // 깜지 모드: 아직 안 푼 문제는 먼저 문제·정답을 보고 여러 번 써 보기
+    if (session.kkamji && !graded && !session.kk?.[p.id]?.done) return showKkamji(p);
+    inKk = false;
+    pad?.destroy();
+    pad = null;
     const n = session.pids.length;
     const i = session.index;
     root.innerHTML = `
-      <div class="solve-head">
-        <button type="button" class="icon-btn" data-act="exit" aria-label="나가기">✕</button>
-        <div class="solve-title">
-          <div class="small muted">${esc(session.title)}</div>
-          <div class="progress"><i style="width:${Math.round((i / n) * 100)}%"></i></div>
-        </div>
-        <button type="button" class="timer ${settings.showTimer === false || session.timerDone ? 'hidden' : ''}" id="clock" data-act="pause" title="눌러서 일시정지">⏱ ${fmtClock(elapsedNow())}</button>
-        <div class="count">${i + 1} / ${n}</div>
-      </div>
+      ${headHtml()}
       <div class="q-meta">
         ${p.number ? `<span class="qnum">${esc(p.number)}.</span>` : ''}
         <span class="badge">${TYPES[p.type] || ''}</span>
@@ -157,6 +258,173 @@ export default async function solve(root) {
       if (!originalOk.has(p.fileId)) originalOk.set(p.fileId, await hasOriginal(p.fileId));
       if (originalOk.get(p.fileId) && cur() === p) $('[data-act="original"]', root)?.classList.remove('hidden');
     }
+  }
+
+  function headHtml() {
+    const n = session.pids.length;
+    const i = session.index;
+    return `
+      <div class="solve-head">
+        <button type="button" class="icon-btn" data-act="exit" aria-label="나가기">✕</button>
+        <div class="solve-title">
+          <div class="small muted">${esc(session.title)}</div>
+          <div class="progress"><i style="width:${Math.round((i / n) * 100)}%"></i></div>
+        </div>
+        <button type="button" class="timer ${settings.showTimer === false || session.timerDone ? 'hidden' : ''}" id="clock" data-act="pause" title="눌러서 일시정지">⏱ ${fmtClock(elapsedNow())}</button>
+        <div class="count">${i + 1} / ${n}</div>
+      </div>`;
+  }
+
+  // ---------- 깜지: 보고 여러 번 쓰기 → 그다음 정답을 가리고 풀기 ----------
+  const kkSet = (k, v) => { kkPrefs[k] = v; db.kvSet('kkamjiPrefs', { ...kkPrefs }).catch(() => {}); };
+  const kkAnswer = (p) => {
+    if (!p.answer) return '';
+    if (p.type === 'mcq') return parseNums(p.answer).map((x) => `${circled(x)} ${p.choices?.[x - 1] || ''}`.trim()).join(', ');
+    if (p.type === 'ox') return parseOX(p.answer);
+    if (p.type === 'short') return splitAccepted(p.answer)[0] || '';
+    return p.answer;
+  };
+  /** 자판으로 칠 때 맞춰 볼 글자 (띄어쓰기·문장부호는 무시하고 비교) */
+  const kkTarget = (p) => [
+    kkPrefs.content !== 'a' ? plain(p.question, 1e6) : '',
+    kkAnswer(p),
+    kkPrefs.content === 'qae' ? plain(p.explanation, 1e6) : '',
+  ].map(normText).join('');
+
+  async function showKkamji(p) {
+    inKk = true;
+    session.kk ||= {};
+    const k = (session.kk[p.id] ||= { count: 0, done: false });
+    const i = session.index;
+    root.innerHTML = `
+      ${headHtml()}
+      <div class="kk-bar">
+        <span class="kk-title">✍️ 깜지 <b id="kkCount">${Math.min(k.count, kkPrefs.target)} / ${kkPrefs.target}</b></span>
+        <span class="spacer"></span>
+        <span class="chips">
+          <button type="button" class="chip ${kkPrefs.mode === 'hand' ? 'on' : ''}" data-act="kk-mode" data-v="hand">손글씨</button>
+          <button type="button" class="chip ${kkPrefs.mode === 'type' ? 'on' : ''}" data-act="kk-mode" data-v="type">자판</button>
+        </span>
+      </div>
+      <div class="kk-ref" id="kkRef"></div>
+      <div id="kkWrite"></div>
+      <details class="kk-opts">
+        <summary class="small">깜지 설정 — 쓸 내용 · 횟수</summary>
+        <div class="row small" style="margin-top:8px"><span class="muted" style="min-width:52px">쓸 내용</span><span class="chips">${[['a', '정답만'], ['qa', '문제+정답'], ['qae', '해설까지']].map(([v, l]) => `<button type="button" class="chip ${kkPrefs.content === v ? 'on' : ''}" data-act="kk-content" data-v="${v}">${l}</button>`).join('')}</span></div>
+        <div class="row small" style="margin-top:8px"><span class="muted" style="min-width:52px">횟수</span><span class="chips">${[1, 2, 3, 5].map((v) => `<button type="button" class="chip ${kkPrefs.target === v ? 'on' : ''}" data-act="kk-target" data-v="${v}">${v}번</button>`).join('')}</span></div>
+      </details>
+      <div class="solve-actions">
+        <button type="button" class="btn" data-act="prev" ${i === 0 ? 'disabled' : ''}>‹ 이전</button>
+        <button type="button" class="btn btn-primary" data-act="kk-next" id="kkMain"></button>
+        <button type="button" class="btn" data-act="kk-skip" title="쓰기를 건너뛰고 바로 풀기">바로 풀기</button>
+      </div>`;
+    await renderKkRef(p);
+    renderKkWrite(p);
+    updateKkMain();
+    renderClock();
+    renderPause();
+  }
+
+  async function renderKkRef(p) {
+    const box = $('#kkRef', root);
+    if (!box) return;
+    const showQ = kkPrefs.content !== 'a';
+    const ans = kkAnswer(p);
+    const parts = [];
+    if (showQ) {
+      if (p.passage) parts.push(`<div class="passage md">${await md(p.passage)}</div>`);
+      if (p.question) parts.push(`<div class="md">${await md(p.question)}</div>`);
+      if (p.figureIds?.length) {
+        const figs = await db.getFiguresMap(p.figureIds);
+        parts.push(`<div class="figs">${p.figureIds.map((id) => figs.get(id)).filter(Boolean).map((f) => `<img src="${esc(f.dataUrl)}" alt="문제 그림">`).join('')}</div>`);
+      }
+      if (p.type === 'mcq' && p.choices?.length) {
+        const right = parseNums(p.answer);
+        const texts = await Promise.all(p.choices.map((c) => mdInline(c)));
+        parts.push(`<div class="kk-choices">${texts.map((t, x) => `<div class="${right.includes(x + 1) ? 'kk-right' : ''}">${circled(x + 1)} ${t}</div>`).join('')}</div>`);
+      }
+    }
+    parts.push(`<div class="kk-ans"><span class="kk-label">정답</span> ${ans ? (p.type === 'essay' ? await md(ans) : await mdInline(ans)) : '<span class="muted">정답이 등록되지 않았어요 (편집에서 넣을 수 있어요)</span>'}</div>`);
+    if (kkPrefs.content === 'qae') {
+      parts.push(`<div class="kk-exp"><span class="kk-label">해설</span>${p.explanation ? await md(p.explanation) : '<span class="muted"> 등록된 해설이 없어요</span>'}</div>`);
+    }
+    box.innerHTML = parts.join('');
+  }
+
+  function renderKkWrite(p) {
+    const box = $('#kkWrite', root);
+    if (!box) return;
+    pad?.destroy();
+    pad = null;
+    if (kkPrefs.mode === 'hand') {
+      box.innerHTML = `
+        <div class="kk-pad-wrap">
+          <canvas class="kk-pad" id="kkPad" aria-label="손글씨 쓰는 칸"></canvas>
+          <div class="kk-pad-tools"><span class="small muted">위 내용을 보고 여기에 써 보세요</span><span class="spacer"></span><button type="button" class="btn btn-ghost btn-sm" data-act="kk-clear">지우기</button></div>
+        </div>`;
+      pad = makePad($('#kkPad', box), updateKkMain);
+    } else {
+      box.innerHTML = `
+        <textarea id="kkType" class="kk-type" rows="5" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="위 내용을 보고 똑같이 쳐 보세요 (띄어쓰기·문장부호는 안 봐요)"></textarea>
+        <div class="kk-meter"><div class="progress"><i id="kkBar" style="width:0%"></i></div><span class="small muted" id="kkPct">0%</span></div>`;
+      const ta = $('#kkType', box);
+      const target = kkTarget(p);
+      const check = debounce(() => {
+        const r = similarity(normText(ta.value), target);
+        const pct = Math.round(r * 100);
+        const bar = $('#kkBar', box);
+        bar.style.width = `${pct}%`;
+        bar.parentElement.classList.toggle('ok', r >= KK_PASS);
+        $('#kkPct', box).textContent = r >= KK_PASS ? `${pct}% ✓` : `${pct}%`;
+        updateKkMain();
+      }, 120);
+      ta.addEventListener('input', check);
+      if (!matchMedia('(pointer: coarse)').matches) ta.focus({ preventScroll: true });
+    }
+  }
+
+  function kkReady(p) {
+    if (kkPrefs.mode === 'hand') return !!pad?.inked();
+    const ta = $('#kkType', root);
+    return !!ta && similarity(normText(ta.value), kkTarget(p)) >= KK_PASS;
+  }
+
+  function updateKkMain() {
+    const btn = $('#kkMain', root);
+    const p = cur();
+    if (!btn || !p) return;
+    const k = session.kk?.[p.id] || { count: 0 };
+    if (k.count >= kkPrefs.target) {
+      btn.textContent = '이제 풀어 보기 ›';
+      btn.classList.remove('soft');
+    } else {
+      btn.textContent = `다 썼어요 (${k.count + 1}/${kkPrefs.target})`;
+      btn.classList.toggle('soft', !kkReady(p));
+    }
+  }
+
+  async function kkMain() {
+    const p = cur();
+    if (!p) return;
+    const k = (session.kk[p.id] ||= { count: 0, done: false });
+    if (k.count >= kkPrefs.target) {
+      k.done = true;
+      await save();
+      await show();
+      return;
+    }
+    if (!kkReady(p)) {
+      if (kkPrefs.mode === 'hand') toast('아래 칸에 써 보세요', 'err');
+      else toast(`조금 더 똑같이 쳐 보세요 (${Math.round(KK_PASS * 100)}% 넘게 맞으면 돼요)`, 'err', 3000);
+      return;
+    }
+    k.count += 1;
+    await save();
+    $('#kkCount', root).textContent = `${Math.min(k.count, kkPrefs.target)} / ${kkPrefs.target}`;
+    if (k.count >= kkPrefs.target) toast('다 썼어요! 이제 정답을 가리고 풀어 봐요', 'ok');
+    else toast(`${k.count}번째 완료! 한 번 더 써 봐요`, 'ok');
+    renderKkWrite(p); // 새 종이
+    updateKkMain();
   }
 
   async function fill(selector, htmlP) {
@@ -353,7 +621,8 @@ export default async function solve(root) {
   }
 
   async function mainAction() {
-    if (graded) await next();
+    if (inKk) await kkMain();
+    else if (graded) await next();
     else await submit();
   }
 
@@ -398,6 +667,9 @@ export default async function solve(root) {
 
   async function summary() {
     stopClock();
+    inKk = false;
+    pad?.destroy();
+    pad = null;
     const firstFinish = !session.timerDone;
     session.timerDone = true; // 끝난 뒤 틀린 문제를 다시 보는 시간은 세지 않음
     session.paused = false;
@@ -460,6 +732,7 @@ export default async function solve(root) {
         }).join('')}</div>` : ''}
       <div class="stack" style="margin-top:16px">
         ${wrongs.length ? '<button type="button" class="btn btn-primary btn-block btn-big" data-act="retry-wrong">틀린 문제만 다시 풀기</button>' : ''}
+        ${wrongs.length ? '<button type="button" class="btn btn-block" data-act="kk-wrong">✍️ 틀린 문제 깜지 쓰고 풀기</button>' : ''}
         <button type="button" class="btn btn-block" data-act="restart">처음부터 다시 풀기</button>
         <a class="btn btn-block" href="#/wrong">오답노트 보기</a>
         <a class="btn btn-block" href="${exitHref}">나가기</a>
@@ -467,8 +740,11 @@ export default async function solve(root) {
     root.querySelector('[data-act="retry-wrong"]')?.addEventListener('click', () => {
       startSession({ title: `${session.title.replace(/ · 틀린 문제$/, '')} · 틀린 문제`, pids: wrongs.map((r) => r.id), setId: session.setId, mode: 'retry' });
     });
+    root.querySelector('[data-act="kk-wrong"]')?.addEventListener('click', () => {
+      startSession({ title: `${session.title.replace(/ · (틀린 문제|깜지)$/, '')} · 깜지`, pids: wrongs.map((r) => r.id), setId: session.setId, mode: 'retry', kkamji: true });
+    });
     root.querySelector('[data-act="restart"]')?.addEventListener('click', () => {
-      startSession({ title: session.title, pids: session.pids, setId: session.setId, mode: session.mode });
+      startSession({ title: session.title, pids: session.pids, setId: session.setId, mode: session.mode, kkamji: !!session.kkamji });
     });
   }
 
@@ -505,6 +781,29 @@ export default async function solve(root) {
     else if (act === 'skip') await next();
     else if (act === 'override') await override();
     else if (act === 'write-exp') await writeExplanation();
+    else if (act === 'kk-next') await kkMain();
+    else if (act === 'kk-skip') {
+      const p = cur();
+      (session.kk[p.id] ||= { count: 0 }).done = true;
+      await save();
+      await show();
+    } else if (act === 'kk-clear') { pad?.clear(); updateKkMain(); }
+    else if (act === 'kk-mode' || act === 'kk-content' || act === 'kk-target') {
+      const v = e.target.closest('[data-act]').dataset.v;
+      if (act === 'kk-mode') kkSet('mode', v);
+      else if (act === 'kk-content') kkSet('content', v);
+      else kkSet('target', +v);
+      const group = e.target.closest('.chips');
+      group?.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.dataset.v === v));
+      const p = cur();
+      if (act === 'kk-mode') renderKkWrite(p);
+      if (act === 'kk-content') { await renderKkRef(p); if (kkPrefs.mode === 'type') renderKkWrite(p); }
+      if (act === 'kk-target') {
+        const k = session.kk[p.id] || { count: 0 };
+        $('#kkCount', root).textContent = `${Math.min(k.count, kkPrefs.target)} / ${kkPrefs.target}`;
+      }
+      updateKkMain();
+    }
     else if (act === 'self-correct') await selfGrade(true);
     else if (act === 'self-wrong') await selfGrade(false);
     else if (act === 'original') { const p = cur(); viewOriginal(p.fileId, p.page); }
@@ -549,6 +848,7 @@ export default async function solve(root) {
     // 이 화면에서 새 풀이를 시작해 나가는 경우(다시 풀기 등)엔 이미 새 세션이 저장돼 있으니 덮어쓰지 않음
     db.kvGet('session').then((s) => { if (s?.id === session.id) save(); }).catch(() => {});
     clearInterval(ticker);
+    pad?.destroy();
     document.removeEventListener('keydown', onKey);
     document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener('pagehide', onPageHide);

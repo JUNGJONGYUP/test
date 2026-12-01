@@ -39,8 +39,8 @@ export default async function note(root, presetSetId) {
 
   root.innerHTML = `
     <div class="page-head"><a class="back" href="#/wrong">‹ 오답노트</a></div>
-    <h1 style="margin-bottom:4px">틀린 문제 적기</h1>
-    <p class="small muted" style="margin-bottom:12px">문제와 정답을 적어 두면 오답노트에 들어가요. 오답노트에서 언제든 다시 풀 수 있어요.</p>
+    <h1 style="margin-bottom:4px">틀린 문제 직접 넣기</h1>
+    <p class="small muted" style="margin-bottom:12px">종이 문제집에서 틀린 문제를 넣어 두면 오답노트에서 다시 풀거나 깜지로 쓸 수 있어요.</p>
     <div class="notice info small ${restored ? '' : 'hidden'}" id="nRestored">쓰던 내용을 불러왔어요. <a href="#" data-act="reset">새로 쓰기</a></div>
     <form class="card note-form" autocomplete="off">
       <div class="field">
