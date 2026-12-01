@@ -1,6 +1,6 @@
 // 문제 풀이: 한 문제씩 → 채점 → 정답 표시 → 틀리면 해설 자동 펼침 → 오답노트 기록
 import * as db from '../db.js';
-import { $, $$, esc, circled, parseNums, parseOX, fmtClock, fmtDuration, splitAccepted, plain, normText, debounce } from '../util.js';
+import { $, $$, esc, circled, parseNums, parseOX, fmtClock, fmtDuration, splitAccepted, plain, normText, debounce, shuffle } from '../util.js';
 import { toast, zoomImage, openModal } from '../ui.js';
 import { go } from '../router.js';
 import { md, mdInline } from '../render.js';
@@ -10,6 +10,29 @@ import { startSession } from '../session.js';
 
 const DONE_RESULTS = new Set(['correct', 'wrong', 'unknown', 'self-correct', 'self-wrong', 'self-pending']);
 const KK_PASS = 0.9; // 자판 깜지: 이만큼 같으면 한 번 쓴 것으로
+
+// ---------- 보기 섞기 ----------
+// 다른 보기를 번호로 가리키는 보기(①과 ③ 등)가 있으면 섞지 않고, "모두 옳다"·"정답 없음" 같은 보기는 제자리에 둠
+const RE_CHOICE_REF = /[①-⑳]/;
+const RE_CHOICE_PIN = /위의|위\s*(?:보기|것|내용)|(?:모두|전부)\s*(?:옳|맞|틀|정답|해당)|(?:정답|해당(?:하는\s*것)?)\s*(?:이|은|는)?\s*없|all of|none of/i;
+const canShuffle = (p) => p.type === 'mcq'
+  && (p.choices?.length || 0) >= 3
+  && p.choices.every((c) => String(c || '').trim() && !RE_CHOICE_REF.test(c))
+  && p.choices.filter((c) => !RE_CHOICE_PIN.test(c)).length >= 2;
+
+/** 보기 표시 순서 (원래 번호 0부터). 고정할 보기는 제자리, 원래와 똑같은 순서는 피함 */
+function makeOrder(choices) {
+  const n = choices.length;
+  const pinned = choices.map((c) => RE_CHOICE_PIN.test(c));
+  const free = [...Array(n).keys()].filter((i) => !pinned[i]);
+  let mixed = free;
+  for (let t = 0; t < 8; t++) {
+    mixed = shuffle(free);
+    if (mixed.some((v, k) => v !== free[k])) break;
+  }
+  let j = 0;
+  return [...Array(n).keys()].map((i) => (pinned[i] ? i : mixed[j++]));
+}
 
 /** 두 글자열이 얼마나 같은지 0~1 (편집 거리 기준) */
 function similarity(a, b) {
@@ -132,6 +155,21 @@ export default async function solve(root) {
   };
   let inKk = false;
   let pad = null;
+  let curOrder = null; // 지금 화면의 보기 순서(원래 번호 0부터). 섞지 않았으면 null
+
+  /** 이 문제의 보기 순서: 섞기를 켰고 섞을 수 있는 문제면 풀이마다 한 번 정해서 기억 */
+  function orderFor(p) {
+    if (!settings.shuffleChoices || !canShuffle(p)) return null;
+    session.order ||= {};
+    if (session.order[p.id]?.length !== p.choices.length) {
+      session.order[p.id] = makeOrder(p.choices);
+      save();
+    }
+    return session.order[p.id];
+  }
+  // 원래 번호 → 화면 번호 (채점·기록은 원래 번호로 하고, 보여 줄 때만 바꿈)
+  const posOf = (orig) => (curOrder ? curOrder.indexOf(orig - 1) + 1 || orig : orig);
+  const numLabels = (nums) => nums.map(posOf).sort((a, b) => a - b).map(circled).join(', ');
 
   const save = () => db.kvSet('session', session);
   const cur = () => probs.get(session.pids[session.index]);
@@ -227,6 +265,7 @@ export default async function solve(root) {
         ${p.multi ? '<span class="badge badge-warn">모두 고르기</span>' : ''}
         ${st?.wrongCount ? `<span class="badge badge-err">✕ ${st.wrongCount}번 틀렸던 문제</span>` : ''}
         <span class="spacer"></span>
+        ${canShuffle(p) ? `<button type="button" class="icon-btn shuffle-btn ${settings.shuffleChoices ? 'on' : ''}" data-act="shuffle" title="보기 순서 섞기" aria-label="보기 순서 섞기" aria-pressed="${!!settings.shuffleChoices}">🔀</button>` : ''}
         <button type="button" class="icon-btn star-btn ${st?.starred ? 'on' : ''}" data-act="star" title="별표" aria-label="별표">★</button>
       </div>
       ${p.passage ? '<div class="passage md" id="passage"></div>' : ''}
@@ -443,11 +482,15 @@ export default async function solve(root) {
 
   async function renderAnswerArea(p) {
     const box = $('#answer', root);
+    curOrder = null;
     if (p.type === 'mcq') {
       const count = choiceCount(p);
-      box.innerHTML = `<div class="choices">${Array.from({ length: count }, (_, k) => `
-        <button type="button" class="choice" data-c="${k + 1}"><span class="num">${circled(k + 1)}</span><span class="ctext"></span></button>`).join('')}</div>`;
-      const texts = await Promise.all(Array.from({ length: count }, (_, k) => mdInline(p.choices[k] || '')));
+      curOrder = orderFor(p);
+      const idx = curOrder || Array.from({ length: count }, (_, k) => k);
+      // data-c는 원래 번호(채점용), 앞의 ①②③은 화면 순서
+      box.innerHTML = `<div class="choices">${idx.map((o, pos) => `
+        <button type="button" class="choice" data-c="${o + 1}"><span class="num">${circled(pos + 1)}</span><span class="ctext"></span>${curOrder ? `<span class="orig hidden">원래 ${circled(o + 1)}</span>` : ''}</button>`).join('')}</div>`;
+      const texts = await Promise.all(idx.map((o) => mdInline(p.choices[o] || '')));
       $$('.choice .ctext', box).forEach((el, k) => { el.innerHTML = texts[k]; });
     } else if (p.type === 'ox') {
       box.innerHTML = '<div class="ox-row"><button type="button" class="choice" data-c="O">O</button><button type="button" class="choice" data-c="X">X</button></div>';
@@ -510,7 +553,7 @@ export default async function solve(root) {
   }
 
   function myAnswer(p, rec) {
-    if (p.type === 'mcq') return (rec.choice || []).map(Number).sort((a, b) => a - b).map(circled).join(', ');
+    if (p.type === 'mcq') return numLabels((rec.choice || []).map(Number));
     if (p.type === 'ox') return rec.choice?.[0] || '';
     return rec.input || '';
   }
@@ -533,8 +576,9 @@ export default async function solve(root) {
         b.classList.toggle('selected', chosen && !ans.length);
         b.classList.toggle('dim', ans.length > 0 && !isAns && !chosen);
       });
+      if (curOrder) $$('.choice .orig', root).forEach((el) => el.classList.remove('hidden')); // 해설의 번호와 맞춰 볼 수 있게
     }
-    const ansText = answerLabel(p);
+    const ansText = p.type === 'mcq' && p.answer ? numLabels(parseNums(p.answer)) : answerLabel(p);
     const mine = myAnswer(p, rec);
     let cls = 'neutral';
     let title = '';
@@ -566,6 +610,7 @@ export default async function solve(root) {
         ${p.type === 'essay' && rec.result === 'self-pending' ? '<div class="grid-2" style="margin-top:10px"><button type="button" class="btn" data-act="self-wrong">❌ 틀렸어요</button><button type="button" class="btn btn-primary" data-act="self-correct">⭕ 맞았어요</button></div>' : ''}
         <details class="explain" ${openExplain ? 'open' : ''}>
           <summary>해설</summary>
+          ${curOrder && /[①-⑳]|\d\s*번/.test(p.explanation || '') ? '<div class="shuffle-note small muted">🔀 보기 순서를 섞어서 보여 줬어요. 해설의 번호는 원래 순서예요 (보기 오른쪽의 ‘원래 번호’를 보세요).</div>' : ''}
           <div class="md" id="explain"></div>
           <div class="explain-tools"><button type="button" class="btn btn-ghost btn-sm" data-act="write-exp">${expBtnLabel(p)}</button></div>
         </details>
@@ -781,7 +826,20 @@ export default async function solve(root) {
     else if (act === 'skip') await next();
     else if (act === 'override') await override();
     else if (act === 'write-exp') await writeExplanation();
-    else if (act === 'kk-next') await kkMain();
+    else if (act === 'shuffle') {
+      settings.shuffleChoices = !settings.shuffleChoices;
+      await db.updateSettings({ shuffleChoices: settings.shuffleChoices });
+      const btn = e.target.closest('[data-act]');
+      btn.classList.toggle('on', settings.shuffleChoices);
+      btn.setAttribute('aria-pressed', String(settings.shuffleChoices));
+      if (!graded) {
+        await renderAnswerArea(cur());
+        updateMain();
+        toast(settings.shuffleChoices ? '보기 순서를 섞었어요' : '원래 순서로 돌렸어요');
+      } else {
+        toast(settings.shuffleChoices ? '다음 문제부터 보기 순서를 섞어요' : '다음 문제부터 원래 순서로 보여요');
+      }
+    } else if (act === 'kk-next') await kkMain();
     else if (act === 'kk-skip') {
       const p = cur();
       (session.kk[p.id] ||= { count: 0 }).done = true;
@@ -836,7 +894,12 @@ export default async function solve(root) {
     if (/^[1-9]$/.test(e.key)) c = e.key;
     else if (e.key === 'o' || e.key === 'O') c = 'O';
     else if (e.key === 'x' || e.key === 'X') c = 'X';
-    if (c) { $(`.choice[data-c="${c}"]`, root)?.click(); return; }
+    if (c) {
+      // 숫자 키는 화면에 보이는 순서대로 (보기를 섞었을 때도)
+      if (/^\d$/.test(c) && cur()?.type === 'mcq') $$('#answer .choice', root)[+c - 1]?.click();
+      else $(`.choice[data-c="${c}"]`, root)?.click();
+      return;
+    }
     if (e.key === 'ArrowRight') await next();
     else if (e.key === 'ArrowLeft') await prev();
   };

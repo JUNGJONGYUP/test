@@ -119,12 +119,13 @@ export const DEFAULT_SETTINGS = {
   instantGrade: false,
   showExplainOnCorrect: false,
   showTimer: true,
+  shuffleChoices: false, // 객관식 보기 순서를 풀 때마다 섞기
   chunkSize: 4,
   sendPdfText: true,
   syncKey: false,
   firebaseConfig: null,
 };
-const SYNCED_SETTING_KEYS = ['model', 'fallbackModel', 'autoFallback', 'wrongRule', 'instantGrade', 'showExplainOnCorrect', 'showTimer', 'chunkSize', 'sendPdfText', 'syncKey'];
+const SYNCED_SETTING_KEYS = ['model', 'fallbackModel', 'autoFallback', 'wrongRule', 'instantGrade', 'showExplainOnCorrect', 'showTimer', 'shuffleChoices', 'chunkSize', 'sendPdfText', 'syncKey'];
 
 export async function getSettings() {
   return { ...DEFAULT_SETTINGS, ...(await kvGet('settings', {})) };

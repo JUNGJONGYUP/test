@@ -297,6 +297,10 @@ input:focus, select:focus, textarea:focus { outline: 2px solid color-mix(in srgb
 .choice.wrong { border-color: var(--bad); background: var(--bad-bg); }
 .choice.wrong .num { color: var(--bad); }
 .choice.dim { opacity: .55; }
+.choice .orig { flex: none; align-self: center; margin-left: 8px; font-size: .75rem; color: var(--muted); white-space: nowrap; }
+.shuffle-btn { font-size: 1.05rem; opacity: .4; }
+.shuffle-btn.on { opacity: 1; background: var(--primary-weak); }
+.shuffle-note { margin: 2px 0 6px; }
 .choice[disabled] { cursor: default; }
 .ox-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .ox-row .choice { justify-content: center; font-size: 2rem; font-weight: 900; padding: 18px 0; }

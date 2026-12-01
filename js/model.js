@@ -4,7 +4,8 @@ import { parseNums, parseOX, splitAccepted, normText, circled, plain } from './u
 export const TYPES = { mcq: '객관식', ox: 'OX', short: '단답형', essay: '서술형' };
 
 // 선택지 앞의 번호 표시(①, (1), 1. , 가. …) 제거. "3.14" 같은 내용은 건드리지 않도록 공백을 요구함
-const CHOICE_PREFIX = /^\s*(?:[①-⑳]\s*|\(\s*\d{1,2}\s*\)\s*|\d{1,2}[.)]\s+|[가-하][.)]\s+|\([가-하]\)\s*)/;
+// "①, ②"·"①과 ③"처럼 다른 보기를 가리키는 내용은 번호 표시가 아니므로 남김
+const CHOICE_PREFIX = /^\s*(?:[①-⑳](?!\s*[,，、과와및~～\-])\s*|\(\s*\d{1,2}\s*\)\s*|\d{1,2}[.)]\s+|[가-하][.)]\s+|\([가-하]\)\s*)/;
 
 export function normalizeAnswer(type, ans) {
   const a = String(ans ?? '').trim();

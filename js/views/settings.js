@@ -47,6 +47,7 @@ export default async function settingsView(root) {
       <label class="check"><input type="checkbox" id="instantGrade" ${s.instantGrade ? 'checked' : ''}><span>보기를 누르면 바로 채점 <span class="small muted">(끄면 고른 뒤 [채점하기]를 눌러요)</span></span></label>
       <label class="check"><input type="checkbox" id="showExplain" ${s.showExplainOnCorrect ? 'checked' : ''}><span>맞힌 문제도 해설 펼쳐 보기 <span class="small muted">(틀린 문제는 항상 펼쳐져요)</span></span></label>
       <label class="check"><input type="checkbox" id="showTimer" ${s.showTimer !== false ? 'checked' : ''}><span>풀 때 시계 보이기 <span class="small muted">(꺼도 걸린 시간은 결과 화면에 나와요. 시계를 누르면 일시정지)</span></span></label>
+      <label class="check"><input type="checkbox" id="shuffleChoices" ${s.shuffleChoices ? 'checked' : ''}><span>객관식 보기 순서 섞기 <span class="small muted">(풀 때마다 순서가 바뀌어 위치로 외우지 않게 돼요. 풀이 화면의 🔀로도 켜고 끌 수 있어요)</span></span></label>
     </div>
 
     <div class="section-title">데이터</div>
@@ -198,6 +199,7 @@ export default async function settingsView(root) {
     else if (id === 'instantGrade') s = await db.updateSettings({ instantGrade: e.target.checked });
     else if (id === 'showExplain') s = await db.updateSettings({ showExplainOnCorrect: e.target.checked });
     else if (id === 'showTimer') s = await db.updateSettings({ showTimer: e.target.checked });
+    else if (id === 'shuffleChoices') s = await db.updateSettings({ shuffleChoices: e.target.checked });
     else if (id === 'syncKey') {
       s = await db.updateSettings({ syncKey: e.target.checked });
       toast(e.target.checked ? 'API 키도 동기화할게요' : 'API 키는 이 기기에만 둘게요');
