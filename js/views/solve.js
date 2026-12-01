@@ -586,8 +586,13 @@ export default async function solve(root) {
     switch (rec.result) {
       case 'correct':
         cls = 'ok'; title = '⭕ 정답이에요!';
-        if (rec.overridden) sub = '직접 정답으로 처리했어요';
-        else if (p.type === 'short') sub = `정답: <b>${esc(ansText)}</b>`;
+        if (rec.overridden) {
+          sub = rec.addedAnswer
+            ? `직접 정답으로 처리했어요. 이제 ‘<b>${esc(rec.addedAnswer)}</b>’도 정답으로 인정돼요.
+               <div class="small muted" style="margin-top:4px">인정되는 답: ${esc(ansText)}</div>
+               <button type="button" class="btn btn-ghost btn-sm" data-act="unaccept" style="margin-top:4px">인정 답에서 빼기</button>`
+            : '직접 정답으로 처리했어요';
+        } else if (p.type === 'short') sub = `정답: <b>${esc(ansText)}</b>`;
         break;
       case 'wrong':
         cls = 'bad'; title = '❌ 틀렸어요';
@@ -605,7 +610,8 @@ export default async function solve(root) {
       <div class="feedback ${cls}">
         <div class="fb-title">${title}</div>
         ${sub ? `<div class="fb-answer">${sub}</div>` : ''}
-        ${p.type === 'short' && rec.result === 'wrong' ? '<button type="button" class="btn btn-sm" data-act="override" style="margin-top:8px">사실 맞게 썼어요 → 정답 처리</button>' : ''}
+        ${p.type === 'short' && rec.result === 'wrong' && String(rec.input || '').trim() ? `<button type="button" class="btn btn-sm" data-act="override" style="margin-top:8px">사실 맞게 썼어요 → 정답 처리</button>
+          <div class="tiny muted" style="margin-top:4px">누르면 ‘${esc(String(rec.input).trim())}’도 이 문제의 정답으로 더해서 다음부터는 바로 정답이 돼요</div>` : ''}
         ${p.type === 'essay' ? `<div class="preview-box md" id="modelAnswer" style="margin-top:8px"></div>` : ''}
         ${p.type === 'essay' && rec.result === 'self-pending' ? '<div class="grid-2" style="margin-top:10px"><button type="button" class="btn" data-act="self-wrong">❌ 틀렸어요</button><button type="button" class="btn btn-primary" data-act="self-correct">⭕ 맞았어요</button></div>' : ''}
         <details class="explain" ${openExplain ? 'open' : ''}>
@@ -701,13 +707,43 @@ export default async function solve(root) {
       stats.set(p.id, stat);
       rec.result = 'correct';
       rec.overridden = true;
+      // 직접 정답 처리한 답을 이 문제의 인정 답에 더해서, 다음부터는 바로 정답으로 채점
+      const added = addAccepted(p, rec.input);
+      if (added) {
+        rec.addedAnswer = added;
+        await db.saveProblems([p]);
+      }
       await save();
       await applyResult(p, rec, false);
       updateMain();
-      toast('정답으로 처리했어요');
+      toast(added ? `‘${added}’도 정답으로 인정하도록 더했어요` : '정답으로 처리했어요', 'ok', 3000);
     } finally {
       busy = false;
     }
+  }
+
+  /** 단답형 인정 답(답1 | 답2)에 새 답 더하기. 더했으면 그 답, 이미 있으면 '' */
+  function addAccepted(p, input) {
+    const v = String(input || '').replace(/[|\n]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!v || p.type !== 'short') return '';
+    const list = splitAccepted(p.answer);
+    if (list.some((a) => normText(a) === normText(v))) return '';
+    p.answer = [...list, v].join(' | ');
+    return v;
+  }
+
+  /** 정답 처리하면서 더한 인정 답을 다시 빼기 (이번 채점 결과는 그대로) */
+  async function unaccept() {
+    const p = cur();
+    const rec = session.results[p.id];
+    if (!rec?.addedAnswer || busy) return;
+    const removed = rec.addedAnswer;
+    p.answer = splitAccepted(p.answer).filter((a) => normText(a) !== normText(removed)).join(' | ');
+    delete rec.addedAnswer;
+    await db.saveProblems([p]);
+    await save();
+    await applyResult(p, rec, false);
+    toast(`‘${removed}’는 인정 답에서 뺐어요 (이번 채점은 정답 그대로)`);
   }
 
   async function summary() {
@@ -825,6 +861,7 @@ export default async function solve(root) {
     else if (act === 'prev') await prev();
     else if (act === 'skip') await next();
     else if (act === 'override') await override();
+    else if (act === 'unaccept') await unaccept();
     else if (act === 'write-exp') await writeExplanation();
     else if (act === 'shuffle') {
       settings.shuffleChoices = !settings.shuffleChoices;

@@ -1,5 +1,5 @@
 // 서비스워커: 앱 파일을 저장해 두고 인터넷이 없어도 풀이 화면이 열리게 함
-const CACHE = 'siheompan-v7';
+const CACHE = 'siheompan-v8';
 const CORE = [
   './',
   'index.html',
