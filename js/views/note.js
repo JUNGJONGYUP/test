@@ -298,10 +298,6 @@ export default async function note(root, presetSetId) {
       const set = await ensureSet(st.setChoice);
       const existing = await db.getProblems(set.id);
       const order = existing.reduce((m, p) => Math.max(m, p.order ?? 0), -1) + 1;
-      const maxNum = existing.reduce((m, p) => {
-        const v = parseInt(p.number, 10);
-        return Number.isFinite(v) ? Math.max(m, v) : m;
-      }, 0);
       const n = st.choiceN;
       const texts = type === 'mcq' ? Array.from({ length: n }, (_, i) => String(st.choices[i] || '').trim()) : [];
       const hasText = texts.some(Boolean);
@@ -310,7 +306,7 @@ export default async function note(root, presetSetId) {
         id: uid('p'),
         setId: set.id,
         order,
-        number: String(maxNum + 1),
+        number: '', // 화면 번호는 순서대로 자동
         section: st.source.trim(),
         type,
         passage: '',

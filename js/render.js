@@ -9,8 +9,21 @@ const KATEX_CSS = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css
 let markedP, purifyP, katexP;
 const loadMarked = () => (markedP ??= import(MARKED).then((m) => {
   m.marked.setOptions({ gfm: true, breaks: true });
+  // "1~3번, 5~7번"처럼 쓰는 물결표(~)를 취소선·코드 블록으로 바꾸지 않고 글자 그대로 보여 줌
+  m.marked.use({
+    tokenizer: {
+      del() { return undefined; },
+      fences(src) {
+        const tilde = /^ {0,3}~~~/.test(src);
+        const closed = /^ {0,3}~~~+[ \t]*[\w+#.-]*[ \t]*\n[\s\S]*?(?:^|\n) {0,3}~~~+[ \t]*(?:\n|$)/.test(src);
+        return tilde && !closed ? undefined : false; // false = 원래 방식대로
+      },
+    },
+  });
   return m.marked;
 }));
+// 수식 안의 범위 표시 $1~3$: LaTeX에서 ~는 빈칸이라 사라지므로 물결표로 바꿈
+const fixTilde = (tex) => tex.replace(/([\d%℃°])\s*~\s*(?=-?\d)/g, '$1\\sim ');
 const loadPurify = () => (purifyP ??= import(PURIFY).then((m) => m.default));
 const loadKatex = () => (katexP ??= (addStylesheet(KATEX_CSS), import(KATEX).then((m) => m.default)));
 
@@ -41,7 +54,7 @@ async function toHtml(text, inline) {
       const { tex, display } = maths[+i];
       if (!katex) return esc(display ? `$$${tex}$$` : `$${tex}$`);
       try {
-        return katex.renderToString(tex, { displayMode: display, throwOnError: false, output: 'html' });
+        return katex.renderToString(fixTilde(tex), { displayMode: display, throwOnError: false, output: 'html' });
       } catch {
         return esc(tex);
       }

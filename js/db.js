@@ -224,6 +224,16 @@ export async function getProblems(setId) {
   const list = await getAllBy('problems', 'setId', setId);
   return list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 }
+/**
+ * 화면에 보이는 문제 번호: 문제집 안에서 나오는 순서대로 1, 2, 3 … (Map: 문제 id → 번호)
+ * 저장하지 않고 그때그때 세므로 문제를 지우면 뒤 번호가 당겨지고, 마지막 번호가 총 문제 수가 됨.
+ * 문제지에 적힌 번호(p.number)는 정답·해설을 따로 붙여넣을 때 문제를 찾는 데만 씀.
+ */
+export async function getNumbers(setIds) {
+  const m = new Map();
+  for (const id of new Set(setIds)) (await getProblems(id)).forEach((p, i) => m.set(p.id, i + 1));
+  return m;
+}
 export async function getProblemsByIds(ids) {
   const list = await getMany('problems', ids);
   const m = new Map();

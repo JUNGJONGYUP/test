@@ -28,7 +28,7 @@ export default async function importer(root, setId) {
   root.innerHTML = `
     <div class="page-head"><a class="back" href="${setId ? `#/set/${esc(setId)}` : '#/'}">‹ ${setId ? esc(target.title) : '문제집'}</a></div>
     <h1 style="margin-bottom:12px">${setId ? '문제 더하기' : '문제집 추가'}</h1>
-    ${setId ? `<p class="small muted">‘${esc(target.title)}’에 문제를 더하거나, 정답·해설만 따로 넣어 번호로 연결할 수 있어요.</p>` : ''}
+    ${setId ? `<p class="small muted">‘${esc(target.title)}’에 문제를 더하거나, 정답·해설만 따로 넣어 문제지 번호로 연결할 수 있어요.</p>` : ''}
     <div class="card" id="direct">
       <div class="row nowrap"><h2 style="margin:0">✍️ 붙여넣어 바로 등록</h2><span class="spacer"></span><span class="badge badge-ok">AI 키 없이</span></div>
       <ol class="steps small" style="margin:10px 0">
@@ -83,7 +83,7 @@ export default async function importer(root, setId) {
       btn.disabled = false;
     } else if (r.keys.length) {
       pasteInfo.textContent = target
-        ? `정답·해설 ${r.keys.length}개 — 같은 번호 문제에 연결해요`
+        ? `정답·해설 ${r.keys.length}개 — 문제지 번호가 같은 문제에 연결해요`
         : `정답·해설만 ${r.keys.length}개 있어요 — 문제집 화면의 [＋ 문제 더하기]에서 붙여넣어 주세요`;
       btn.disabled = !target;
     } else {
@@ -100,7 +100,7 @@ export default async function importer(root, setId) {
       if (await copyText(AI_PROMPT)) toast('명령어를 복사했어요. 채팅 AI에 붙여넣고 문제집 사진·PDF를 같이 보내세요', 'ok', 4000);
       else toast('복사하지 못했어요. [형식 보기]에서 직접 복사해 주세요', 'err');
     } else if (act === 'copyAnsPrompt') {
-      if (await copyText(AI_PROMPT_ANSWERS)) toast('정답·해설만 옮기는 명령어를 복사했어요. 결과는 문제집 화면의 [＋ 문제 더하기]에 붙여넣으면 번호로 연결돼요', 'ok', 5000);
+      if (await copyText(AI_PROMPT_ANSWERS)) toast('정답·해설만 옮기는 명령어를 복사했어요. 결과는 문제집 화면의 [＋ 문제 더하기]에 붙여넣으면 문제지 번호로 연결돼요', 'ok', 5000);
       else toast('복사하지 못했어요', 'err');
     } else if (act === 'format') {
       showFormat();
@@ -111,7 +111,7 @@ export default async function importer(root, setId) {
         refreshPaste();
       }
     } else if (act === 'previewPaste') {
-      renderDirect(parseDirectText(box.value), { name: '붙여넣은 글', fromPaste: true });
+      await previewDirect(box.value, { name: '붙여넣은 글', fromPaste: true });
     }
   });
 
@@ -168,7 +168,7 @@ export default async function importer(root, setId) {
     }
     if (source.kind === 'json') return importJson(source);
     if (source.kind === 'text' && looksLikeDirect(source.text)) {
-      return renderDirect(parseDirectText(source.text), { name: source.name, fromFile: true, images: source.images });
+      return previewDirect(source.text, { name: source.name, fromFile: true, images: source.images });
     }
     source.resumeId = preset.resumeId || null;
     if (source.kind === 'pdf' || source.kind === 'images') {
@@ -236,7 +236,7 @@ export default async function importer(root, setId) {
       ${settings.geminiKey ? '' : '<div class="small center" style="margin-top:8px"><a href="#/settings">API 키 넣으러 가기 ›</a></div>'}
       ${source.kind === 'text' ? '<div class="center" style="margin-top:8px"><button type="button" class="btn btn-ghost btn-sm" data-act="asDirect">AI 없이 바로 등록 형식으로 읽어 보기</button></div>' : ''}`;
     optsEl.querySelector('[data-act="asDirect"]')?.addEventListener('click', () => {
-      renderDirect(parseDirectText(source.text), { name: source.name, fromFile: true, images: source.images });
+      previewDirect(source.text, { name: source.name, fromFile: true, images: source.images });
     });
 
     const estimate = () => {
@@ -401,14 +401,14 @@ export default async function importer(root, setId) {
       body: `
         <p class="small">이 형식으로 쓴 글은 AI 없이 그대로 문제로 등록돼요. 채팅 AI에게 <b>명령어</b>를 주면 이 형식으로 만들어 주고, 직접 써도 돼요.</p>
         <ul class="small fmt-rules">
-          <li>문제는 <b>1. 문제 내용</b>처럼 번호로 시작하고, 문제 사이는 빈 줄로 띄워요.</li>
+          <li>문제는 <b>1. 문제 내용</b>처럼 번호로 시작하고, 문제 사이는 빈 줄로 띄워요. 화면 번호는 앱이 나오는 순서대로 1번부터 자동으로 매겨요.</li>
           <li>보기는 <b>①②③④⑤</b>로 한 줄에 하나씩 써요.</li>
           <li><b>정답:</b> 객관식 ③ · 여러 개면 ②, ④ · OX는 O나 X · 단답형은 답1 | 답2</li>
           <li><b>해설:</b> 여러 줄로 써도 돼요. 수식은 $x^2$, 표는 마크다운 표로 써요.</li>
           <li>서술형은 <b>유형: 서술형</b> 줄을 넣고 정답에 모범답안을 써요.</li>
           <li>여러 문제가 같이 보는 지문은 <b>[지문 3~4]</b>와 <b>[/지문]</b> 사이에 넣어요.</li>
           <li><b>@제목:</b> 문제집 이름, <b>@단원:</b> 단원 이름 (선택)</li>
-          <li>정답·해설만 따로 넣을 땐 <b>1. 정답: ③</b> (다음 줄에 해설:) → 같은 번호 문제에 연결돼요.</li>
+          <li>정답·해설만 따로 넣을 땐 <b>1. 정답: ③</b> (다음 줄에 해설:) → 문제지 번호가 같은 문제에 연결돼요.</li>
           <li>그림이 필요한 문제는 <b>(그림 있음)</b>이라고 써 두고, 등록한 뒤 편집에서 그림을 붙이면 돼요.</li>
         </ul>
         <details class="small"><summary>예시 (빈 양식)</summary><pre class="fmt">${esc(TEMPLATE_TEXT)}</pre></details>
@@ -430,7 +430,13 @@ export default async function importer(root, setId) {
     });
   }
 
-  function renderDirect(parsed, { name = '붙여넣은 글', fromFile = false, fromPaste = false, images = [] } = {}) {
+  /** 번호는 나오는 순서대로: 이미 있는 문제집이면 마지막 번호 다음부터 */
+  async function previewDirect(text, opts) {
+    const startNo = target ? (await db.getProblems(target.id)).length + 1 : 1;
+    renderDirect(parseDirectText(text, { startNo }), { ...opts, startNo });
+  }
+
+  function renderDirect(parsed, { name = '붙여넣은 글', fromFile = false, fromPaste = false, images = [], startNo = 1 } = {}) {
     optsEl.classList.remove('hidden');
     doneEl.classList.add('hidden');
     const items = parsed.problems.map((r) => {
@@ -458,15 +464,15 @@ export default async function importer(root, setId) {
           <li>${noAns ? `<span class="st-bad">정답 없는 문제 ${noAns}개</span>` : '모든 문제에 정답이 있어요 ✓'} · 해설 있는 문제 ${withExp}개${withPassage ? ` · 지문 붙은 문제 ${withPassage}개` : ''}</li>` : ''}
         ${needFig ? `<li class="st-bad">그림이 필요한 문제 ${needFig}개 — 등록한 뒤 편집에서 그림을 붙여 주세요</li>` : ''}
         ${unsure ? `<li class="st-bad">[?] 표시(못 읽은 글자)가 있는 문제 ${unsure}개</li>` : ''}
-        ${k ? `<li>정답·해설만 있는 항목 <b>${k}</b>개 → ${target ? `‘${esc(target.title)}’의` : '이번에 넣는'} 같은 번호 문제에 연결해요 (이미 들어 있는 정답·해설은 그대로 둬요)</li>` : ''}
+        ${k ? `<li>정답·해설만 있는 항목 <b>${k}</b>개 → ${target ? `‘${esc(target.title)}’에서` : '이번에 넣는 문제 중'} 문제지 번호가 같은 문제에 연결해요 (이미 들어 있는 정답·해설은 그대로 둬요)</li>` : ''}
       </ul>` : '<div class="notice err">문제를 찾지 못했어요. “1. 문제” 줄과 “정답: ②” 줄이 있는지 확인해 주세요. <a href="#" data-act="format">형식 보기</a></div>'}
-      ${!n && k && !target ? '<div class="notice small" style="margin-top:10px">정답·해설만 들어 있어요. 문제를 먼저 등록한 뒤, 그 문제집 화면의 <b>[＋ 문제 더하기]</b>에서 붙여넣으면 번호로 연결돼요.</div>' : ''}
+      ${!n && k && !target ? '<div class="notice small" style="margin-top:10px">정답·해설만 들어 있어요. 문제를 먼저 등록한 뒤, 그 문제집 화면의 <b>[＋ 문제 더하기]</b>에서 붙여넣으면 문제지 번호로 연결돼요.</div>' : ''}
       ${parsed.warnings.length ? `<div class="notice small" style="margin-top:10px"><b>확인해 주세요</b><br>${parsed.warnings.map(esc).join('<br>')}</div>` : ''}
       ${canImport && !target ? `<div class="field" style="margin-top:10px"><label for="dTitle">문제집 이름</label><input type="text" id="dTitle" value="${esc(defTitle)}" placeholder="예: 정보처리기사 필기 1회"></div>` : ''}
       ${n ? `<details ${n <= 40 ? 'open' : ''} style="margin:6px 0 12px"><summary class="small">문제 목록 (${n}) — 눌러서 내용 확인</summary>
         <div class="plist direct-list">${items.slice(0, 300).map((p, i) => `
           <div class="prow" data-i="${i}" role="button" tabindex="0">
-            <span class="pnum">${esc(p.number || '-')}</span>
+            <span class="pnum">${startNo + i}</span>
             <span class="ptext"><span class="badge">${TYPES[p.type]}</span> ${esc(snippet(p, 60))}</span>
             <span class="pstat ${p.answer ? 'st-ok' : 'st-bad'}">${p.answer ? esc(plain(answerLabel(p), 12)) : '정답 없음'}</span>
           </div>`).join('')}${n > 300 ? `<div class="small muted center">… 외 ${n - 300}개</div>` : ''}</div>
@@ -476,7 +482,7 @@ export default async function importer(root, setId) {
 
     optsEl.querySelector('.direct-list')?.addEventListener('click', (e) => {
       const row = e.target.closest('[data-i]');
-      if (row) showProblem(items[+row.dataset.i], parsed.problems[+row.dataset.i], images);
+      if (row) showProblem(items[+row.dataset.i], parsed.problems[+row.dataset.i], images, startNo + +row.dataset.i);
     });
     optsEl.querySelector('[data-act="format"]')?.addEventListener('click', (e) => { e.preventDefault(); showFormat(); });
     $('#directGo', optsEl)?.addEventListener('click', () => importDirect(parsed, { name, images, fromPaste }));
@@ -484,7 +490,7 @@ export default async function importer(root, setId) {
     optsEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  async function showProblem(p, raw, images) {
+  async function showProblem(p, raw, images, no) {
     const parts = [
       p.passage && `> ${p.passage.replace(/\n/g, '\n> ')}`,
       p.question,
@@ -504,7 +510,7 @@ export default async function importer(root, setId) {
       img.style.cssText = 'max-width:100%;margin-top:8px';
       body.appendChild(img);
     }
-    openModal({ title: `${p.number ? `${p.number}번 · ` : ''}${TYPES[p.type]}`, wide: true, body });
+    openModal({ title: `${no}번 · ${TYPES[p.type]}`, wide: true, body });
   }
 
   async function importDirect(parsed, { name, images = [], fromPaste = false }) {
@@ -563,12 +569,12 @@ export default async function importer(root, setId) {
       <ul class="result-list">
         ${sum.newCount ? `<li>새 문제 <b>${sum.newCount}</b>개${sum.figs ? ` · 그림 ${sum.figs}개` : ''} → ‘${esc(set.title)}’</li>` : ''}
         ${sum.refilled ? `<li>이미 있던 문제 ${sum.refilled}개의 빈 칸을 채웠어요</li>` : ''}
-        ${sum.merged.answers || sum.merged.explanations ? `<li>번호로 연결: 정답 ${sum.merged.answers}개 · 해설 ${sum.merged.explanations}개</li>` : ''}
-        ${nothing ? '<li>이미 들어 있는 문제이거나, 연결할 같은 번호 문제를 찾지 못했어요.</li>' : ''}
+        ${sum.merged.answers || sum.merged.explanations ? `<li>문제지 번호로 연결: 정답 ${sum.merged.answers}개 · 해설 ${sum.merged.explanations}개</li>` : ''}
+        ${nothing ? '<li>이미 들어 있는 문제이거나, 문제지 번호가 같은 문제를 찾지 못했어요.</li>' : ''}
         <li>${sum.noAnswer ? `<span class="st-bad">정답 없는 문제 ${sum.noAnswer}개</span> — 편집에서 넣거나, 정답·해설만 따로 붙여넣어 연결할 수 있어요` : '모든 문제에 정답이 있어요 ✓'}</li>
         ${figNeed ? `<li class="st-bad">그림이 필요한 문제 ${figNeed}개 — 편집의 ‘확인 필요’에서 그림을 붙여 주세요</li>` : ''}
         ${sum.unsure ? `<li class="st-bad">[?] 표시가 있는 문제 ${sum.unsure}개 — 편집에서 고쳐 주세요</li>` : ''}
-        ${sum.missing?.length ? `<li class="st-bad">빠진 것 같은 번호: ${esc(sum.missing.slice(0, 15).join(', '))}${sum.missing.length > 15 ? ' …' : ''}</li>` : ''}
+        ${sum.missing?.length ? `<li class="st-bad">문제지 번호로 볼 때 빠진 것 같은 문제: ${esc(sum.missing.slice(0, 15).join(', '))}${sum.missing.length > 15 ? ' …' : ''}</li>` : ''}
       </ul>
       <div class="action-grid" style="margin-top:12px">
         <button type="button" class="btn btn-primary" data-act="solve">바로 풀기</button>
@@ -641,7 +647,7 @@ export default async function importer(root, setId) {
       noAnswer: all.filter((p) => !p.answer).length,
       unsure: fresh.filter((p) => [p.question, p.passage, ...(p.choices || [])].some((t) => String(t || '').includes('[?]'))).length,
       figs: result.figures.filter((f) => usedFigs.has(f.id)).length,
-      missing: missingNumbers(all),
+      missing: missingNumbers(all, new Set(fresh)),
     };
   }
 
@@ -686,7 +692,7 @@ export default async function importer(root, setId) {
         ${sum.merged.answers || sum.merged.explanations ? `<li>정답표에서 번호로 연결: 정답 ${sum.merged.answers}개 · 해설 ${sum.merged.explanations}개</li>` : ''}
         <li>${sum.noAnswer ? `<span class="st-bad">정답 없는 문제 ${sum.noAnswer}개</span> — 편집에서 넣어 주세요` : '모든 문제에 정답이 있어요 ✓'}</li>
         ${sum.unsure ? `<li class="st-bad">글자를 확실히 못 읽은 문제 ${sum.unsure}개 ([?] 표시) — 편집의 ‘확인 필요’에서 고쳐 주세요</li>` : ''}
-        ${sum.missing?.length ? `<li class="st-bad">빠진 것 같은 번호: ${esc(sum.missing.slice(0, 15).join(', '))}${sum.missing.length > 15 ? ' …' : ''} — 그 쪽을 [＋ 문제 더하기]로 다시 읽거나 편집에서 추가</li>` : ''}
+        ${sum.missing?.length ? `<li class="st-bad">문제지 번호로 볼 때 빠진 것 같은 문제: ${esc(sum.missing.slice(0, 15).join(', '))}${sum.missing.length > 15 ? ' …' : ''} — 그 쪽을 [＋ 문제 더하기]로 다시 읽거나 편집에서 추가</li>` : ''}
         ${result.failed.length ? `<li class="st-bad">읽지 못한 부분: ${esc(result.failed.join(', '))}쪽 — 문제집 화면의 [이어서 읽기]로 다시 시도</li>` : ''}
       </ul>
       ${notesHtml}
@@ -710,25 +716,29 @@ export default async function importer(root, setId) {
   };
 }
 
-/** 단원별로 번호가 1, 2, 4처럼 비어 있으면 빠진 번호를 돌려줌 (읽은 범위 밖의 큰 건너뜀은 무시) */
-function missingNumbers(problems) {
-  const bySec = new Map();
+/**
+ * 문제지 번호가 단원별로 1, 2, 4처럼 비어 있으면 빠진 번호를 돌려줌 (읽은 범위 밖의 큰 건너뜀은 무시).
+ * 이번에 넣은 문제(fresh)의 앞뒤만 봄 → 예전에 일부러 지운 번호는 다시 알리지 않음
+ */
+function missingNumbers(problems, fresh) {
+  const bySec = new Map(); // 단원 → Map(문제지 번호 → 이번에 넣었는지)
   for (const p of problems) {
     const m = /^\s*(\d{1,3})\s*$/.exec(String(p.number || '').normalize('NFKC'));
     if (!m) continue;
     const sec = String(p.section || '');
-    if (!bySec.has(sec)) bySec.set(sec, new Set());
-    bySec.get(sec).add(+m[1]);
+    if (!bySec.has(sec)) bySec.set(sec, new Map());
+    const nums = bySec.get(sec);
+    nums.set(+m[1], nums.get(+m[1]) || fresh.has(p));
   }
   const out = [];
   const many = bySec.size > 1;
-  for (const [sec, set] of bySec) {
-    const nums = [...set].sort((a, b) => a - b);
+  for (const [sec, map] of bySec) {
+    const nums = [...map.keys()].sort((a, b) => a - b);
     const add = (n) => out.push(many && sec ? `${sec} ${n}번` : `${n}번`);
-    if (nums[0] > 1 && nums[0] <= 5) for (let n = 1; n < nums[0]; n++) add(n);
+    if (nums[0] > 1 && nums[0] <= 5 && map.get(nums[0])) for (let n = 1; n < nums[0]; n++) add(n);
     for (let i = 1; i < nums.length; i++) {
       const gap = nums[i] - nums[i - 1];
-      if (gap > 1 && gap <= 6) for (let n = nums[i - 1] + 1; n < nums[i]; n++) add(n);
+      if (gap > 1 && gap <= 6 && (map.get(nums[i]) || map.get(nums[i - 1]))) for (let n = nums[i - 1] + 1; n < nums[i]; n++) add(n);
     }
   }
   return out;

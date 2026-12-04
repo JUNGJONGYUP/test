@@ -51,7 +51,8 @@ const RE_FIG_MARK = /\[\s*그림\s*(\d{1,3})\s*\]/g; // Word 파일 속 그림 �
 // 범위 없는 지문이 다음 문제에도 이어지는지 볼 때 쓰는 말
 const RE_REFER = /위\s*글|윗\s*글|지문|위의|위\s*(?:자료|표|그림|대화|시|작품|내용|사례|상황)|다음\s*글|밑줄|[㉠-㉭]|\([가-하]\)|빈칸|글쓴이|화자|필자/;
 
-const isFence = (s) => /^\s*(```|~~~)/.test(s);
+// 코드 블록 표시. "~~~ 하는 것"처럼 글이 이어지는 물결표 줄은 코드 블록이 아님
+const isFence = (s) => /^\s*(?:```|~~~+\s*[\w+#.-]*\s*$)/.test(s);
 const normNum = (s) => String(s).replace(/(^|-)0+(?=\d)/g, '$1');
 const cleanBold = (s) => {
   let t = String(s || '');
@@ -195,8 +196,9 @@ export function looksLikeDirect(text) {
  * 바로 등록 형식 텍스트 → { title, source, problems, keys, warnings }
  * problems: { number, section, type, passage, question, choices[], multi, answer, explanation, figs[] }
  * keys: 문제 없이 정답·해설만 있는 항목 { section, number, answer, explanation }
+ * number는 글에 적힌(문제지) 번호로, 정답을 연결할 때만 씀. 안내 문구의 번호는 startNo부터 나오는 순서대로 셈
  */
-export function parseDirectText(text) {
+export function parseDirectText(text, { startNo = 1 } = {}) {
   const lines = String(text || '').replace(/^﻿/, '').replace(/\r\n?/g, '\n').split('\n');
   const L = lines.length;
   let title = '';
@@ -211,8 +213,6 @@ export function parseDirectText(text) {
   const keys = [];
   const warnings = [];
   const stray = [];
-  const emptyNums = [];
-  const badAnswer = [];
 
   // "1." 꼴 문제 줄이 하나라도 있으면 "1)" 꼴 줄은 문제가 아니라 보기·목록으로 봄
   const dotStyle = lines.some((l) => { const pm = matchProblem(l); return pm && !pm.paren; });
@@ -391,10 +391,7 @@ export function parseDirectText(text) {
       toExplanation(more.join('\n'));
       p.answer = first;
       if (!p.multi && /모두\s*(고르|골라|선택)|(\d|두|세|네)\s*개를?\s*(고르|골라|선택)/.test(p.question)) p.multi = true;
-      const nums = (p.answer.normalize('NFKC').match(/\d+/g) || []).map(Number);
-      if (p.choices.length && nums.some((n) => n > p.choices.length)) badAnswer.push(p.number);
     }
-    if (!p.question && !p.passage && !figs.length) emptyNums.push(p.number);
     items.push({
       number: p.number,
       section: p.section,
@@ -540,16 +537,18 @@ export function parseDirectText(text) {
       bySec.set(p.section, n);
       p.number = String(n);
     }
-    warnings.push('문제 번호가 대부분 1번으로 되어 있어서 순서대로 다시 매겼어요 (Word 자동 번호는 숫자를 직접 쓰는 게 좋아요)');
   }
 
-  const noAnswer = problems.filter((p) => !p.answer);
-  if (noAnswer.length) {
-    const nums = noAnswer.map((p) => p.number).filter(Boolean);
-    warnings.unshift(`정답이 비어 있는 문제 ${noAnswer.length}개${nums.length ? ` (${nums.slice(0, 12).join(', ')}${nums.length > 12 ? ' …' : ''}번)` : ''} — 등록한 뒤 편집에서 넣거나, 정답·해설만 따로 붙여넣어 연결할 수 있어요`);
-  }
-  if (emptyNums.length) warnings.push(`문제 내용이 비어 있는 문제: ${emptyNums.slice(0, 12).join(', ')}번`);
-  if (badAnswer.length) warnings.push(`정답 번호가 보기 수보다 큰 문제: ${badAnswer.slice(0, 12).join(', ')}번 — 보기가 빠졌는지 확인해 주세요`);
+  // 안내 문구의 번호는 나오는 순서 번호(화면에 보이는 번호와 같음)
+  const numsOf = (test) => problems.map((p, i) => (test(p) ? startNo + i : 0)).filter(Boolean);
+  const listNums = (nums) => `${nums.slice(0, 12).join(', ')}${nums.length > 12 ? ' …' : ''}번`;
+  const noAnswer = numsOf((p) => !p.answer);
+  if (noAnswer.length) warnings.unshift(`정답이 비어 있는 문제 ${noAnswer.length}개 (${listNums(noAnswer)}) — 등록한 뒤 편집에서 넣거나, 정답·해설만 따로 붙여넣어 연결할 수 있어요`);
+  const empty = numsOf((p) => !p.question && !p.passage && !p.figs.length);
+  if (empty.length) warnings.push(`문제 내용이 비어 있는 문제: ${listNums(empty)}`);
+  const badAnswer = numsOf((p) => p.type === 'mcq' && p.choices.length
+    && (p.answer.normalize('NFKC').match(/\d+/g) || []).some((n) => +n > p.choices.length));
+  if (badAnswer.length) warnings.push(`정답 번호가 보기 수보다 큰 문제: ${listNums(badAnswer)} — 보기가 빠졌는지 확인해 주세요`);
   if (dup) warnings.push(`같은 문제가 두 번 들어 있어서 하나로 합쳤어요 (${dup}개)`);
   if (stray.length) {
     const ex = stray[0];

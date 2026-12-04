@@ -408,6 +408,28 @@ pre.fmt {
 @media (max-width: 420px) { .note-meta { grid-template-columns: 1fr; gap: 0; } }
 .explain-tools { display: flex; justify-content: flex-end; padding-bottom: 8px; }
 
+/* ---------- 오답노트 접기 ---------- */
+.fold-tools { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; }
+.fold-tools .section-title { margin: 0 4px; }
+.card.fold { padding: 0; }
+.fold-head {
+  display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 16px;
+  cursor: pointer; list-style: none; user-select: none;
+}
+.fold-head::-webkit-details-marker { display: none; }
+.fold-head::before {
+  content: ''; flex: none; width: 8px; height: 8px; margin: 0 3px;
+  border-right: 2.5px solid var(--muted); border-bottom: 2.5px solid var(--muted);
+  transform: rotate(-45deg); transition: transform .15s ease;
+}
+details[open] > .fold-head::before { transform: rotate(45deg); }
+.fold-title { flex: 1; min-width: 0; font-weight: 800; overflow-wrap: anywhere; }
+.fold-body { padding: 0 16px 12px; }
+.fold-sec { border-top: 1px solid var(--border); margin-top: 10px; }
+.fold-sec + .fold-sec { margin-top: 0; }
+.fold-sec > .fold-head { padding: 4px 0; min-height: 46px; font-size: .95rem; }
+.fold-sec > .plist { padding-bottom: 6px; }
+
 /* ---------- 깜지 ---------- */
 .kk-bar { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; }
 .kk-title { font-weight: 800; }

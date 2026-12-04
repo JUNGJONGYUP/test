@@ -50,6 +50,7 @@ export default async function editor(root, setId, arg) {
   const listEl = $('#list', root);
   const filtersEl = $('#filters', root);
   const find = (id) => problems.find((p) => p.id === id);
+  const noOf = (p) => problems.indexOf(p) + 1; // 화면 번호는 나오는 순서대로
 
   const matches = (p) => {
     if (filter === 'issues' && !issuesOf(p).length) return false;
@@ -59,7 +60,7 @@ export default async function editor(root, setId, arg) {
     if (query) {
       const q = query.toLowerCase();
       const hay = `${p.question} ${p.passage} ${(p.choices || []).join(' ')} ${p.explanation}`.toLowerCase();
-      if (p.number !== query && !hay.includes(q)) return false;
+      if (String(noOf(p)) !== query && p.number !== query && !hay.includes(q)) return false;
     }
     return true;
   };
@@ -79,7 +80,7 @@ export default async function editor(root, setId, arg) {
 
   function headHtml(p) {
     const iss = issuesOf(p);
-    return `<span class="pnum">${esc(p.number || '-')}</span><span class="etext">${esc(snippet(p))}</span>`
+    return `<span class="pnum">${noOf(p)}</span><span class="etext">${esc(snippet(p))}</span>`
       + iss.map((t) => `<span class="badge badge-warn">${t}</span>`).join('')
       + (!p.explanation ? '<span class="badge">해설 없음</span>' : '')
       + (p.figureIds?.length ? `<span class="badge badge-info">그림 ${p.figureIds.length}</span>` : '');
@@ -108,10 +109,9 @@ export default async function editor(root, setId, arg) {
     return `
       <form class="eform" autocomplete="off">
         <div class="grid-2">
-          <div class="field"><label>번호</label><input type="text" name="number"></div>
           <div class="field"><label>유형</label><select name="type">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+          <div class="field"><label>단원·회차 <span class="muted">(선택)</span></label><input type="text" name="section"></div>
         </div>
-        <div class="field"><label>단원·회차 <span class="muted">(선택)</span></label><input type="text" name="section"></div>
         <div class="field"><label>지문 <span class="muted">(여러 문제가 같이 보는 글·자료, 선택)</span></label><textarea name="passage" rows="2"></textarea></div>
         <div class="field"><label>문제</label><textarea name="question" rows="4"></textarea><div class="hint">수식은 $x^2$처럼, 표는 마크다운 표(| 칸 | 칸 |)로 쓸 수 있어요.</div></div>
         <div class="field t-mcq"><label>보기 <span class="muted">(한 줄에 하나, 번호 없이)</span></label><textarea name="choices" rows="5"></textarea>
@@ -135,6 +135,10 @@ export default async function editor(root, setId, arg) {
           <div class="hint">그림을 복사한 뒤 이 화면에서 붙여넣기(Ctrl+V)해도 추가돼요.${canCrop ? '' : ' (원본 파일이 이 기기에 있으면 원본에서 바로 자를 수 있어요)'}</div>
         </div>
         ${canCrop ? '<div class="field"><label>원본 쪽 번호</label><input type="number" name="page" min="1" style="max-width:140px"></div>' : ''}
+        <details style="margin-bottom:8px"><summary class="small">문제지에 적힌 번호 <span class="muted">(안 적어도 돼요)</span></summary>
+          <div class="field" style="margin-top:8px"><input type="text" name="number" style="max-width:140px">
+            <div class="hint">정답·해설만 따로 붙여넣을 때 어느 문제인지 찾는 데만 써요. 화면 번호는 나오는 순서대로 자동으로 매겨져요.</div></div>
+        </details>
         <details class="pv"><summary class="small">미리보기</summary><div class="preview-box md"></div></details>
         <div class="sticky-save">
           <button type="button" class="btn btn-danger btn-sm" data-act="delete">삭제</button>
@@ -364,7 +368,7 @@ export default async function editor(root, setId, arg) {
     } else if (act === 'save') {
       await saveForm(item);
     } else if (act === 'delete') {
-      if (!(await confirmDialog(`${p.number ? p.number + '번 ' : ''}문제를 삭제할까요? 그림과 풀이 기록도 같이 지워져요.`, { ok: '삭제', danger: true }))) return;
+      if (!(await confirmDialog(`${noOf(p)}번 문제를 삭제할까요? 그림과 풀이 기록도 같이 지워져요.${noOf(p) < problems.length ? ' 뒤 문제 번호는 하나씩 당겨져요.' : ''}`, { ok: '삭제', danger: true }))) return;
       if (!p._new) await db.deleteProblem(p);
       problems.splice(problems.indexOf(p), 1);
       markDirty(false);
@@ -374,7 +378,7 @@ export default async function editor(root, setId, arg) {
       toast('삭제했어요');
     } else if (act === 'try') {
       if (dirty || p._new) await saveForm(item, { quiet: true });
-      startSession({ title: `${set.title} · ${p.number ? p.number + '번 ' : ''}확인`, pids: [p.id], setId });
+      startSession({ title: `${set.title} · ${noOf(p)}번 확인`, pids: [p.id], setId });
     } else if (act === 'crop') {
       const fileId = p.fileId && localFileIds.has(p.fileId) ? p.fileId : defaultFileId;
       const f = $('form', item);
@@ -417,10 +421,9 @@ export default async function editor(root, setId, arg) {
       markDirty(false);
     }
     const maxOrder = problems.reduce((m, x) => Math.max(m, x.order ?? 0), -1);
-    const lastNum = parseInt(problems[problems.length - 1]?.number, 10);
     const p = {
       id: uid('p'), setId, order: maxOrder + 1,
-      number: Number.isFinite(lastNum) ? String(lastNum + 1) : String(problems.length + 1),
+      number: '',
       section: problems[problems.length - 1]?.section || '', type: 'mcq', passage: '', question: '',
       choices: [], multi: false, answer: '', explanation: '', figureIds: [], page: null, fileId: null, _new: true,
     };

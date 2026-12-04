@@ -140,6 +140,8 @@ export default async function solve(root) {
   session.elapsedMs ||= 0;
   session.timeOn ||= {};
   const stats = await db.getStatsFor(session.pids);
+  const numbers = await db.getNumbers([...probs.values()].map((p) => p.setId)); // 문제집 안에서의 순서 번호
+  const noOf = (p) => numbers.get(p?.id) || '';
   const originalOk = new Map();
   const exitHref = session.setId ? `#/set/${session.setId}` : session.mode === 'wrong' ? '#/wrong' : '#/';
 
@@ -259,7 +261,7 @@ export default async function solve(root) {
     root.innerHTML = `
       ${headHtml()}
       <div class="q-meta">
-        ${p.number ? `<span class="qnum">${esc(p.number)}.</span>` : ''}
+        ${noOf(p) ? `<span class="qnum">${noOf(p)}.</span>` : ''}
         <span class="badge">${TYPES[p.type] || ''}</span>
         ${p.section ? `<span class="badge">${esc(p.section)}</span>` : ''}
         ${p.multi ? '<span class="badge badge-warn">모두 고르기</span>' : ''}
@@ -870,13 +872,13 @@ export default async function solve(root) {
           const p = probs.get(r.id);
           const res = r.rec.result;
           const mark = res === 'correct' || res === 'self-correct' ? '<span class="st-ok">○</span>' : res === 'wrong' || res === 'self-wrong' ? '<span class="st-bad">✕</span>' : '';
-          return `<button type="button" class="prow" data-jump="${session.pids.indexOf(r.id)}"><span class="pnum">${esc(p.number || '')}</span><span class="ptext">${esc(snippet(p))}</span><span class="pstat">${fmtDuration(r.rec.ms)} ${mark}</span></button>`;
+          return `<button type="button" class="prow" data-jump="${session.pids.indexOf(r.id)}"><span class="pnum">${noOf(p)}</span><span class="ptext">${esc(snippet(p))}</span><span class="pstat">${fmtDuration(r.rec.ms)} ${mark}</span></button>`;
         }).join('')}</div>` : ''}
       ${wrongs.length ? `
         <div class="section-title">틀린 문제 ${wrongs.length}개 — 오답노트에 저장됐어요</div>
         <div class="card plist">${wrongs.map((r) => {
           const p = probs.get(r.id);
-          return `<button type="button" class="prow" data-jump="${session.pids.indexOf(r.id)}"><span class="pnum">${esc(p.number || '')}</span><span class="ptext">${esc(snippet(p))}</span><span class="pstat st-bad">✕</span></button>`;
+          return `<button type="button" class="prow" data-jump="${session.pids.indexOf(r.id)}"><span class="pnum">${noOf(p)}</span><span class="ptext">${esc(snippet(p))}</span><span class="pstat st-bad">✕</span></button>`;
         }).join('')}</div>` : ''}
       <div class="stack" style="margin-top:16px">
         ${wrongs.length ? '<button type="button" class="btn btn-primary btn-block btn-big" data-act="retry-wrong">틀린 문제만 다시 풀기</button>' : ''}

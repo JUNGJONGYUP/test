@@ -1,4 +1,4 @@
-// 오답노트: 틀린 문제 모아 보기 → 오답만 풀기
+// 오답노트: 틀린 문제 모아 보기(회차·과목별로 접기/펴기) → 오답만 풀기
 import * as db from '../db.js';
 import { esc, fmtAgo } from '../util.js';
 import { toast } from '../ui.js';
@@ -12,8 +12,26 @@ const RULE_TEXT = {
   2: '2번 연속 맞히면 자동으로 빠져요',
 };
 
+const FOLD_KEY = 'wrongFold'; // 접어 둔 묶음 (이 기기에만 저장)
+
+/** 문제집 안을 단원·과목별로 묶음. 나눌 필요가 없으면 null */
+function bySection(g) {
+  const m = new Map();
+  for (const x of g.items) {
+    const name = String(x.p.section || '').trim();
+    if (!m.has(name)) m.set(name, []);
+    m.get(name).push(x);
+  }
+  if (m.size < 2) return null;
+  if (g.set.manual && g.items.length < m.size * 2) return null; // 직접 넣은 오답의 출처가 문제마다 다른 경우
+  return [...m.entries()];
+}
+
 export default async function wrong(root) {
-  const [stats, sets, settings] = await Promise.all([db.getAllStats(), db.listSets(), db.getSettings()]);
+  const [stats, sets, settings, foldSaved] = await Promise.all([
+    db.getAllStats(), db.listSets(), db.getSettings(), db.kvGet(FOLD_KEY, []),
+  ]);
+  const folded = new Set(Array.isArray(foldSaved) ? foldSaved : []);
   const setMap = new Map(sets.map((s) => [s.id, s]));
   const inWrong = stats.filter((s) => s.inWrong && setMap.has(s.setId));
   const graduated = stats.filter((s) => !s.inWrong && s.wrongCount > 0 && setMap.has(s.setId));
@@ -33,6 +51,37 @@ export default async function wrong(root) {
   const groups = group(inWrong);
   const doneGroups = group(graduated);
   const allIds = groups.flatMap((g) => g.items.map((x) => x.p.id));
+  const numbers = await db.getNumbers([...groups, ...doneGroups].map((g) => g.set.id)); // 문제집 안에서의 순서 번호
+  const noOf = (p) => numbers.get(p.id) || '';
+
+  const rowHtml = ({ p, s }) => `
+    <div class="prow">
+      <span class="pnum">${noOf(p)}</span>
+      <span class="ptext">${esc(snippet(p))}<div class="tiny muted">✕ ${s.wrongCount || 1}번 틀림${s.lastWrongAt ? ` · ${fmtAgo(s.lastWrongAt)}` : ''}${s.streak ? ` · 연속 ${s.streak}번 맞힘` : ''}</div></span>
+      <button type="button" class="btn btn-ghost btn-sm" data-act="kk-one" data-pid="${esc(p.id)}" title="깜지 쓰고 풀기" aria-label="깜지 쓰고 풀기">✍️</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-act="one" data-pid="${esc(p.id)}">풀기</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-act="remove" data-pid="${esc(p.id)}" title="오답노트에서 빼기">빼기</button>
+    </div>`;
+  /** 화살표를 눌러 접고 펴는 묶음 */
+  const foldHtml = (key, cls, title, count, body) => `
+    <details class="${cls}" data-fold="${esc(key)}" ${folded.has(key) ? '' : 'open'}>
+      <summary class="fold-head"><span class="fold-title">${esc(title)}</span><span class="badge">${count}문제</span></summary>
+      ${body}
+    </details>`;
+  const groupHtml = (g) => {
+    const secs = bySection(g);
+    return foldHtml(`s:${g.set.id}`, 'card fold', g.set.title, g.items.length, `
+      <div class="fold-body">
+        <div class="row">
+          <button type="button" class="btn btn-sm" data-act="set" data-set="${esc(g.set.id)}">이 문제집 오답만 풀기</button>
+          <button type="button" class="btn btn-sm" data-act="kk-set" data-set="${esc(g.set.id)}">✍️ 깜지</button>
+        </div>
+        ${secs
+    ? secs.map(([name, items]) => foldHtml(`c:${g.set.id}:${name}`, 'fold-sec', name || '단원 없음', items.length, `<div class="plist">${items.map(rowHtml).join('')}</div>`)).join('')
+    : `<div class="plist" style="margin-top:6px">${g.items.map(rowHtml).join('')}</div>`}
+      </div>`);
+  };
+  const foldCount = groups.reduce((n, g) => n + 1 + (bySection(g)?.length || 0), 0);
 
   const addCard = `
     <a class="card quick" href="#/note">
@@ -58,24 +107,8 @@ export default async function wrong(root) {
         <div class="tiny muted center" style="margin-top:6px">문제와 정답을 보고 여러 번 써 본 다음, 정답을 가리고 풀어요</div>
       </div>
       ${addCard}
-      ${groups.map((g) => `
-        <div class="section-title">${esc(g.set.title)} · ${g.items.length}문제</div>
-        <div class="card">
-          <div class="row">
-            <button type="button" class="btn btn-sm" data-act="set" data-set="${esc(g.set.id)}">이 문제집 오답만 풀기</button>
-            <button type="button" class="btn btn-sm" data-act="kk-set" data-set="${esc(g.set.id)}">✍️ 깜지</button>
-          </div>
-          <div class="plist" style="margin-top:6px">
-            ${g.items.map(({ p, s }) => `
-              <div class="prow">
-                <span class="pnum">${esc(p.number || '')}</span>
-                <span class="ptext">${esc(snippet(p))}<div class="tiny muted">✕ ${s.wrongCount || 1}번 틀림${s.lastWrongAt ? ` · ${fmtAgo(s.lastWrongAt)}` : ''}${s.streak ? ` · 연속 ${s.streak}번 맞힘` : ''}</div></span>
-                <button type="button" class="btn btn-ghost btn-sm" data-act="kk-one" data-pid="${esc(p.id)}" title="깜지 쓰고 풀기" aria-label="깜지 쓰고 풀기">✍️</button>
-                <button type="button" class="btn btn-ghost btn-sm" data-act="one" data-pid="${esc(p.id)}">풀기</button>
-                <button type="button" class="btn btn-ghost btn-sm" data-act="remove" data-pid="${esc(p.id)}" title="오답노트에서 빼기">빼기</button>
-              </div>`).join('')}
-          </div>
-        </div>`).join('')}
+      ${foldCount > 1 ? '<div class="fold-tools"><span class="section-title">틀린 문제</span><button type="button" class="btn btn-ghost btn-sm" data-act="fold-all"></button></div>' : ''}
+      ${groups.map(groupHtml).join('')}
     ` : `
       <div class="card empty">
         <div style="font-size:2.4rem">🎉</div>
@@ -90,18 +123,36 @@ export default async function wrong(root) {
           <div class="section-title">${esc(g.set.title)}</div>
           <div class="plist">${g.items.map(({ p, s }) => `
             <div class="prow">
-              <span class="pnum">${esc(p.number || '')}</span>
+              <span class="pnum">${noOf(p)}</span>
               <span class="ptext">${esc(snippet(p))}<div class="tiny muted">✕ ${s.wrongCount}번 틀렸었음</div></span>
               <button type="button" class="btn btn-ghost btn-sm" data-act="readd" data-pid="${esc(p.id)}">다시 넣기</button>
             </div>`).join('')}</div>`).join('')}
         <button type="button" class="btn btn-sm" style="margin-top:10px" data-act="done-all">복습 완료 문제 다시 풀어 보기</button>
       </details>` : ''}`;
 
+  // ---------- 접기/펴기 ----------
+  const folds = () => [...root.querySelectorAll('details[data-fold]')];
+  const anyOpen = () => folds().some((d) => d.classList.contains('fold') && d.open); // 바깥(문제집) 묶음 기준
+  const syncFoldAll = () => {
+    const b = root.querySelector('[data-act="fold-all"]');
+    if (b) b.textContent = anyOpen() ? '모두 접기' : '모두 펴기';
+  };
+  syncFoldAll();
+  root.addEventListener('toggle', (e) => {
+    if (!e.target.matches?.('details[data-fold]')) return;
+    db.kvSet(FOLD_KEY, folds().filter((d) => !d.open).map((d) => d.dataset.fold)).catch(() => {});
+    syncFoldAll();
+  }, true);
+
   root.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-act]');
     if (!b) return;
     const act = b.dataset.act;
-    if (act === 'all') startSession({ title: '오답노트', pids: allIds, mode: 'wrong' });
+    if (act === 'fold-all') {
+      const open = !anyOpen();
+      folds().forEach((d) => { d.open = open; });
+      syncFoldAll();
+    } else if (act === 'all') startSession({ title: '오답노트', pids: allIds, mode: 'wrong' });
     else if (act === 'all-random') startSession({ title: '오답노트 · 섞어서', pids: allIds, mode: 'wrong', random: true });
     else if (act === 'set') {
       const g = groups.find((x) => x.set.id === b.dataset.set);

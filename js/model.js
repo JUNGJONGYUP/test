@@ -97,7 +97,3 @@ const FIG_NEEDED = /\(\s*그림\s*있음\s*\)|\[\s*그림\s*\d*\s*\]/;
 export function snippet(p, n = 70) {
   return plain(p.question || p.passage || (p.figureIds?.length ? '(그림 문제)' : ''), n) || '(내용 없음)';
 }
-
-export function numLabel(p) {
-  return p.number ? `${p.number}번` : '';
-}

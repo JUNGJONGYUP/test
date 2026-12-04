@@ -1,6 +1,6 @@
 // 문제집 상세: 풀기 방식 선택, 관리, 문제 목록
 import * as db from '../db.js';
-import { esc, fmtDate, fmtDuration, fmtClock, pickFiles, downloadFile } from '../util.js';
+import { esc, fmtDate, fmtDuration, fmtClock, pickFiles, downloadFile, clampInt } from '../util.js';
 import { toast, confirmDialog, promptDialog, openModal } from '../ui.js';
 import { go } from '../router.js';
 import { startSession } from '../session.js';
@@ -99,7 +99,7 @@ export default async function setView(root, setId) {
       ${problems.length ? problems.map((p, i) => {
         const s = st(p);
         const icon = !s?.attempts ? '<span class="muted">·</span>' : s.lastResult === 'correct' ? '<span class="st-ok">○</span>' : '<span class="st-bad">✕</span>';
-        return `<button type="button" class="prow" data-i="${i}"><span class="pnum">${esc(p.number || i + 1)}</span><span class="ptext">${esc(snippet(p))}</span><span class="pstat">${s?.starred ? '★ ' : ''}${s?.inWrong ? '<span class="badge badge-err">오답</span> ' : ''}${icon}</span></button>`;
+        return `<button type="button" class="prow" data-i="${i}"><span class="pnum">${i + 1}</span><span class="ptext">${esc(snippet(p))}</span><span class="pstat">${s?.starred ? '★ ' : ''}${s?.inWrong ? '<span class="badge badge-err">오답</span> ' : ''}${icon}</span></button>`;
       }).join('') : '<div class="empty small">문제가 없어요. ＋ 문제 더하기나 편집에서 추가해 보세요.</div>'}
     </div>`;
 
@@ -173,30 +173,27 @@ function historyHtml(set) {
 }
 
 async function pickRange(set, problems) {
-  const first = problems[0]?.number || '1';
-  const last = problems[problems.length - 1]?.number || String(problems.length);
+  const n = problems.length;
   const v = await openModal({
     title: '범위 정해서 풀기',
     body: `
       <div class="grid-2">
-        <div class="field"><label>시작 문제 번호</label><input type="text" class="r-from" value="${esc(first)}"></div>
-        <div class="field"><label>끝 문제 번호</label><input type="text" class="r-to" value="${esc(last)}"></div>
+        <div class="field"><label>시작 번호</label><input type="number" class="r-from" min="1" max="${n}" value="1"></div>
+        <div class="field"><label>끝 번호</label><input type="number" class="r-to" min="1" max="${n}" value="${n}"></div>
       </div>
       <label class="check"><input type="checkbox" class="r-rand"><span>섞어서 풀기</span></label>
-      <div class="small muted">번호가 단원마다 다시 시작하면 목록에서 처음 나오는 번호를 기준으로 해요.</div>`,
+      <div class="small muted">1번부터 ${n}번까지 있어요.</div>`,
     actions: [
       { label: '취소', value: null },
-      { label: '풀기', primary: true, value: (b) => ({ from: b.querySelector('.r-from').value.trim(), to: b.querySelector('.r-to').value.trim(), rand: b.querySelector('.r-rand').checked }) },
+      { label: '풀기', primary: true, value: (b) => ({ from: b.querySelector('.r-from').value, to: b.querySelector('.r-to').value, rand: b.querySelector('.r-rand').checked }) },
     ],
   });
   if (!v) return;
-  let i0 = problems.findIndex((p) => p.number === v.from);
-  if (i0 < 0) i0 = Math.max(0, (parseInt(v.from, 10) || 1) - 1);
-  let i1 = problems.findIndex((p, i) => i >= i0 && p.number === v.to);
-  if (i1 < 0) i1 = Math.min(problems.length - 1, (parseInt(v.to, 10) || problems.length) - 1);
-  if (i1 < i0) [i0, i1] = [i1, i0];
-  const pids = problems.slice(i0, i1 + 1).map((p) => p.id);
-  startSession({ title: `${set.title} · ${v.from}~${v.to}번`, pids, setId: set.id, random: v.rand });
+  let a = clampInt(v.from, 1, n, 1);
+  let b = clampInt(v.to, 1, n, n);
+  if (b < a) [a, b] = [b, a];
+  const pids = problems.slice(a - 1, b).map((p) => p.id);
+  startSession({ title: `${set.title} · ${a}~${b}번`, pids, setId: set.id, random: v.rand });
 }
 
 async function relink(set, missing) {
