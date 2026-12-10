@@ -8,6 +8,7 @@ import { TYPES, grade, answerLabel, choiceCount, snippet } from '../model.js';
 import { viewOriginal, hasOriginal } from '../viewer.js';
 import { startSession } from '../session.js';
 import { openAsk } from './ask.js';
+import { createNotePad, INKS } from '../notepad.js';
 
 const DONE_RESULTS = new Set(['correct', 'wrong', 'unknown', 'self-correct', 'self-wrong', 'self-pending']);
 const KK_PASS = 0.9; // 자판 깜지: 이만큼 같으면 한 번 쓴 것으로
@@ -159,6 +160,7 @@ export default async function solve(root) {
   let inKk = false;
   let pad = null;
   let curOrder = null; // 지금 화면의 보기 순서(원래 번호 0부터). 섞지 않았으면 null
+  let note = null; // 해설 칸에 필기하는 중이면 { p, pad, timer }
 
   /** 이 문제의 보기 순서: 섞기를 켰고 섞을 수 있는 문제면 풀이마다 한 번 정해서 기억 */
   function orderFor(p) {
@@ -237,13 +239,14 @@ export default async function solve(root) {
     }
   }, 1000);
   const onVisibility = () => {
-    if (document.hidden) { stopClock(); save(); } else { startClock(); renderClock(); }
+    if (document.hidden) { stopClock(); save(); flushNote(); } else { startClock(); renderClock(); }
   };
-  const onPageHide = () => { stopClock(); save(); };
+  const onPageHide = () => { stopClock(); save(); flushNote(); };
   document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener('pagehide', onPageHide);
 
   async function show() {
+    await flushNote({ close: true }); // 쓰던 필기는 저장하고 닫음
     stopClock(); // 지금까지의 시간을 보던 문제에 붙이고
     if (session.index >= session.pids.length) return summary();
     startClock(); // 새 문제부터 다시 셈
@@ -562,6 +565,7 @@ export default async function solve(root) {
   }
 
   async function applyResult(p, rec, fresh) {
+    await flushNote({ close: true });
     $$('.choice', root).forEach((b) => { b.disabled = true; });
     const si = $('#shortInput', root);
     if (si) { si.value = rec.input || ''; si.readOnly = true; }
@@ -615,15 +619,115 @@ export default async function solve(root) {
           <summary>해설</summary>
           ${curOrder && /[①-⑳]|\d\s*번/.test(p.explanation || '') ? '<div class="shuffle-note small muted">🔀 보기 순서를 섞어서 보여 줬어요. 해설의 번호는 원래 순서예요 (보기 오른쪽의 ‘원래 번호’를 보세요).</div>' : ''}
           <div class="md" id="explain"></div>
+          <div id="noteBox"></div>
           <div class="explain-tools">
             <button type="button" class="btn btn-ghost btn-sm" data-act="ask-ai">🤖 AI에게 질문</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-act="note-edit" id="noteBtn">${noteBtnLabel(p)}</button>
             <button type="button" class="btn btn-ghost btn-sm" data-act="write-exp">${expBtnLabel(p)}</button>
           </div>
         </details>
       </div>`;
     if (p.type === 'essay') $('#modelAnswer', fb).innerHTML = p.answer ? `<b>모범답안</b>${await md(breakSteps(p.answer))}` : '<span class="muted">등록된 모범답안이 없어요.</span>';
     $('#explain', fb).innerHTML = await explainHtml(p);
+    await renderNote(p);
     if (fresh) fb.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  // ---------- 해설 칸 필기 ----------
+  const noteBtnLabel = (p) => (p.noteId ? '✍️ 필기 고치기' : '✍️ 필기');
+  const INK_NAMES = { black: '검정', red: '빨강', blue: '파랑' };
+  const setNoteStatus = (t) => { const el = $('#noteStatus', root); if (el) el.textContent = t; };
+
+  /** 저장된 필기를 해설 아래에 보여 줌 (누르면 이어서 쓰기) */
+  async function renderNote(p) {
+    const box = $('#noteBox', root);
+    if (!box || note?.p === p) return;
+    const rec = await db.getNote(p);
+    if (cur() !== p || note?.p === p) return;
+    box.innerHTML = rec?.dataUrl
+      ? `<div class="note-view" data-act="note-edit" role="button" tabindex="0" title="눌러서 이어 쓰기">
+          <div class="note-label tiny muted">✍️ 내 필기 · 눌러서 고치기</div>
+          <div class="note-frame"><img class="note-img note-ink" src="${esc(rec.dataUrl)}" alt="내 필기"></div>
+        </div>`
+      : '';
+    const btn = $('#noteBtn', root);
+    if (btn) { btn.textContent = noteBtnLabel(p); btn.classList.remove('hidden'); }
+  }
+
+  async function startNote() {
+    const p = cur();
+    const box = $('#noteBox', root);
+    if (!p || !box || note) return;
+    const rec = await db.getNote(p);
+    if (cur() !== p) return;
+    box.innerHTML = `
+      <div class="note-edit">
+        <div class="note-tools">
+          ${Object.keys(INKS).map((k, i) => `<button type="button" class="note-ink-btn ${i === 0 ? 'on' : ''}" data-note="ink" data-ink="${k}" style="--ink:${INKS[k]}" title="${INK_NAMES[k]} 펜" aria-label="${INK_NAMES[k]} 펜"></button>`).join('')}
+          <button type="button" class="btn btn-ghost btn-sm" data-note="eraser">지우개</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-note="undo" disabled>↶ 되돌리기</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-note="grow">↓ 칸 늘리기</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-note="clear">모두 지우기</button>
+          <span class="spacer"></span>
+          <button type="button" class="btn btn-primary btn-sm" data-note="done">완료</button>
+        </div>
+        <div class="note-paper"><canvas class="note-canvas note-ink" aria-label="필기 칸"></canvas></div>
+        <div class="note-status tiny muted" id="noteStatus">손가락이나 펜으로 써요. 쓰는 대로 저장돼요.</div>
+      </div>`;
+    const pad = await createNotePad($('canvas', box), {
+      dataUrl: rec?.dataUrl,
+      onChange: () => {
+        const u = $('[data-note="undo"]', root);
+        if (u) u.disabled = !note?.pad.canUndo();
+        clearTimeout(note?.timer);
+        setNoteStatus('저장 대기 중…');
+        if (note) note.timer = setTimeout(() => flushNote(), 1200);
+      },
+    });
+    note = { p, pad, timer: null };
+    const btn = $('#noteBtn', root);
+    if (btn) btn.classList.add('hidden');
+  }
+
+  /** 쓰던 필기를 바로 저장. close면 필기 칸도 닫음 */
+  async function flushNote({ close = false } = {}) {
+    const n = note;
+    if (!n) return;
+    clearTimeout(n.timer);
+    if (close) note = null;
+    if (n.pad.dirty()) {
+      n.pad.markSaved();
+      try {
+        await db.saveNote(n.p, n.pad.exportImage());
+        if (note === n) setNoteStatus('저장했어요 ✓');
+      } catch (err) {
+        if (note === n) setNoteStatus(`저장하지 못했어요: ${err.message}`);
+        else toast(`필기를 저장하지 못했어요: ${err.message}`, 'err', 4000);
+      }
+    }
+    if (close) n.pad.destroy();
+  }
+
+  async function noteAction(b) {
+    if (!note) return;
+    const what = b.dataset.note;
+    const { pad } = note;
+    if (what === 'ink' || what === 'eraser') {
+      if (what === 'ink') pad.setInk(b.dataset.ink); else pad.setEraser();
+      $$('.note-tools [data-note="ink"], .note-tools [data-note="eraser"]', root).forEach((x) => x.classList.toggle('on', x === b));
+    } else if (what === 'undo') {
+      pad.undo();
+    } else if (what === 'grow') {
+      if (!pad.grow()) toast('더 늘릴 수 없어요');
+    } else if (what === 'clear') {
+      pad.clear();
+      toast('모두 지웠어요 (되돌리기로 살릴 수 있어요)');
+    } else if (what === 'done') {
+      const p = note.p;
+      await flushNote({ close: true });
+      await renderNote(p);
+      toast(p.noteId ? '필기를 저장했어요' : '필기를 지웠어요', 'ok');
+    }
   }
 
   const expBtnLabel = (p) => (p.explanation ? '✏️ 해설 고치기' : '✏️ 해설 쓰기');
@@ -925,6 +1029,8 @@ export default async function solve(root) {
       if (settings.instantGrade && !(p.type === 'mcq' && p.multi)) await submit();
       return;
     }
+    const nb = e.target.closest('[data-note]');
+    if (nb) { await noteAction(nb); return; }
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (!act) return;
     if (act === 'pause') await setPaused(!session.paused);
@@ -936,6 +1042,7 @@ export default async function solve(root) {
     else if (act === 'override') await override();
     else if (act === 'undo-accept' || act === 'unaccept') await undoAccept();
     else if (act === 'write-exp') await writeExplanation();
+    else if (act === 'note-edit') await startNote();
     else if (act === 'ask-ai') {
       const p = cur();
       await openAsk({
@@ -1035,6 +1142,7 @@ export default async function solve(root) {
     // 이 화면에서 새 풀이를 시작해 나가는 경우(다시 풀기 등)엔 이미 새 세션이 저장돼 있으니 덮어쓰지 않음
     db.kvGet('session').then((s) => { if (s?.id === session.id) save(); }).catch(() => {});
     clearInterval(ticker);
+    flushNote({ close: true });
     pad?.destroy();
     document.removeEventListener('keydown', onKey);
     document.removeEventListener('visibilitychange', onVisibility);

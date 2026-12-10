@@ -249,7 +249,8 @@ export const getProblem = (id) => get('problems', id);
 export const saveProblems = (list) => putRecords('problems', list);
 
 export async function deleteProblem(p) {
-  if (p.figureIds?.length) await deleteRecords('figures', p.figureIds, p.setId);
+  const figIds = [...(p.figureIds || []), ...(p.noteId ? [p.noteId] : [])]; // 문제 그림 + 해설 칸 필기
+  if (figIds.length) await deleteRecords('figures', figIds, p.setId);
   if (await get('stats', p.id)) await deleteRecords('stats', [p.id], p.setId);
   await deleteRecords('problems', [p.id], p.setId);
   await refreshSetCount(p.setId);
@@ -326,6 +327,28 @@ export async function getFiguresMap(ids) {
 }
 export const saveFigures = (list) => putRecords('figures', list);
 export const deleteFigures = (ids, setId) => deleteRecords('figures', ids, setId);
+
+// ---------- 해설 칸 필기: 그림 한 장(figures)으로 저장하고 문제의 noteId로 연결 → 동기화·백업에 같이 실림 ----------
+export async function getNote(p) {
+  return p?.noteId ? (await get('figures', p.noteId)) || null : null;
+}
+/** 필기 저장. dataUrl이 없으면(다 지웠으면) 필기를 지움 */
+export async function saveNote(p, img) {
+  if (!img?.dataUrl) {
+    if (!p.noteId) return null;
+    await deleteRecords('figures', [p.noteId], p.setId);
+    delete p.noteId;
+    await putRecords('problems', [p]);
+    return null;
+  }
+  const id = p.noteId || uid('n');
+  await putRecords('figures', [{ id, setId: p.setId, kind: 'note', dataUrl: img.dataUrl, w: img.w, h: img.h }]);
+  if (p.noteId !== id) {
+    p.noteId = id;
+    await putRecords('problems', [p]);
+  }
+  return id;
+}
 
 // ---------- 원본 파일(이 기기 전용) ----------
 export const saveFile = (rec) => run(['files'], 'readwrite', (tx) => { tx.objectStore('files').put(rec); });
@@ -449,7 +472,7 @@ export async function importBackup(data) {
 export async function exportSet(setId) {
   const set = await getSet(setId);
   const problems = await getProblems(setId);
-  const figs = await getFiguresMap(problems.flatMap((p) => p.figureIds || []));
+  const figs = await getFiguresMap(problems.flatMap((p) => [...(p.figureIds || []), ...(p.noteId ? [p.noteId] : [])]));
   return {
     format: 'siheompan-set',
     version: 1,
@@ -459,6 +482,7 @@ export async function exportSet(setId) {
       number: p.number, section: p.section, type: p.type, passage: p.passage, question: p.question,
       choices: p.choices, choiceN: p.choiceN, multi: p.multi, answer: p.answer, explanation: p.explanation, page: p.page,
       figures: (p.figureIds || []).map((id) => figs.get(id)?.dataUrl).filter(Boolean),
+      ...(p.noteId && figs.get(p.noteId)?.dataUrl ? { note: figs.get(p.noteId).dataUrl } : {}),
     })),
   };
 }
@@ -482,6 +506,11 @@ export async function importSetJson(data, fallbackTitle = '가져온 문제집')
         figures.push(f);
         return f.id;
       });
+    if (typeof r.note === 'string' && r.note.startsWith('data:image/')) { // 해설 칸 필기
+      const n = { id: uid('n'), setId, kind: 'note', dataUrl: r.note };
+      figures.push(n);
+      p.noteId = n.id;
+    }
     return p;
   });
   const set = {

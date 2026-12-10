@@ -408,6 +408,27 @@ pre.fmt {
 @media (max-width: 420px) { .note-meta { grid-template-columns: 1fr; gap: 0; } }
 .explain-tools { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 4px; padding-bottom: 8px; }
 
+/* ---------- 해설 칸 필기 ---------- */
+.note-view { margin: 4px 0 10px; cursor: pointer; }
+.note-label { margin-bottom: 4px; }
+.note-frame { border: 1px dashed var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; }
+.note-img { display: block; width: 100%; height: auto; }
+.note-edit { margin: 4px 0 10px; }
+.note-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 6px; }
+.note-ink-btn {
+  width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--surface); background: var(--ink);
+  box-shadow: 0 0 0 1px var(--border); cursor: pointer; flex: none;
+}
+.note-ink-btn.on { box-shadow: 0 0 0 3px var(--primary); }
+.note-tools .btn.on { background: var(--primary-weak); color: var(--primary); }
+.note-paper { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; }
+.note-canvas { display: block; width: 100%; height: auto; touch-action: none; cursor: crosshair; }
+.note-status { margin-top: 4px; }
+/* 필기는 어두운 글씨로 저장 → 어두운 화면에서는 색을 뒤집어 밝게 보여 줌 */
+@media (prefers-color-scheme: dark) {
+  .note-ink { filter: invert(1) hue-rotate(180deg); }
+}
+
 /* ---------- AI에게 질문 ---------- */
 .ask-meta { margin-bottom: 8px; }
 .ask-log { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 10px; }
