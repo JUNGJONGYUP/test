@@ -7,7 +7,7 @@ import { md, mdInline, breakSteps } from '../render.js';
 import { TYPES, grade, answerLabel, choiceCount, snippet } from '../model.js';
 import { viewOriginal, hasOriginal } from '../viewer.js';
 import { startSession } from '../session.js';
-import { openAsk } from './ask.js';
+import { openAsk, gradeEssay, askReady } from './ask.js';
 import { createNotePad, INKS } from '../notepad.js';
 
 const DONE_RESULTS = new Set(['correct', 'wrong', 'unknown', 'self-correct', 'self-wrong', 'self-pending']);
@@ -161,6 +161,10 @@ export default async function solve(root) {
   let pad = null;
   let curOrder = null; // 지금 화면의 보기 순서(원래 번호 0부터). 섞지 않았으면 null
   let note = null; // 해설 칸에 필기하는 중이면 { p, pad, timer }
+  // 서술형 AI 채점: 채점 중인 문제(pid → { at, name, waitUntil })와 실패 안내(pid → 문장)
+  const aiPending = new Map();
+  const aiErrors = new Map();
+  let live = true; // 이 화면을 떠나면 false (늦게 온 AI 채점 결과는 기록만 하고 화면엔 안 그림)
 
   /** 이 문제의 보기 순서: 섞기를 켰고 섞을 수 있는 문제면 풀이마다 한 번 정해서 기억 */
   function orderFor(p) {
@@ -231,6 +235,8 @@ export default async function solve(root) {
   }
   const ticker = setInterval(() => {
     renderClock();
+    const aw = $('#aiWait', root);
+    if (aw) aw.textContent = aiWaitText(cur()?.id);
     if (segStart && Date.now() - lastCheckpoint > 15000) { // 15초마다 저장 (앱이 갑자기 꺼져도 시간이 남게)
       lastCheckpoint = Date.now();
       stopClock();
@@ -600,8 +606,8 @@ export default async function solve(root) {
         cls = 'bad'; title = '❌ 틀렸어요';
         sub = `정답: <b>${esc(ansText)}</b>${mine ? ` <span class="muted">· 내 답: ${esc(mine)}</span>` : ''}`;
         break;
-      case 'self-correct': cls = 'ok'; title = '⭕ 맞았어요'; break;
-      case 'self-wrong': cls = 'bad'; title = '❌ 틀렸어요'; break;
+      case 'self-correct':
+      case 'self-wrong': ({ cls, title } = essayHead(rec)); break;
       case 'self-pending': title = '모범답안과 비교해 보세요'; break;
       default: title = '정답이 등록되지 않은 문제예요'; sub = `<a href="#/edit/${esc(p.setId)}/${esc(p.id)}">편집</a>에서 정답을 넣으면 채점할 수 있어요.`;
     }
@@ -613,8 +619,7 @@ export default async function solve(root) {
         <div class="fb-title">${title}</div>
         ${sub ? `<div class="fb-answer">${sub}</div>` : ''}
         ${overrideHtml(p, rec)}
-        ${p.type === 'essay' ? `<div class="preview-box md" id="modelAnswer" style="margin-top:8px"></div>` : ''}
-        ${p.type === 'essay' && rec.result === 'self-pending' ? '<div class="grid-2" style="margin-top:10px"><button type="button" class="btn" data-act="self-wrong">❌ 틀렸어요</button><button type="button" class="btn btn-primary" data-act="self-correct">⭕ 맞았어요</button></div>' : ''}
+        ${p.type === 'essay' ? '<div class="preview-box md" id="modelAnswer" style="margin-top:8px"></div><div id="essayGrade"></div>' : ''}
         <details class="explain" ${openExplain ? 'open' : ''}>
           <summary>해설</summary>
           ${curOrder && /[①-⑳]|\d\s*번/.test(p.explanation || '') ? '<div class="shuffle-note small muted">🔀 보기 순서를 섞어서 보여 줬어요. 해설의 번호는 원래 순서예요 (보기 오른쪽의 ‘원래 번호’를 보세요).</div>' : ''}
@@ -627,7 +632,10 @@ export default async function solve(root) {
           </div>
         </details>
       </div>`;
-    if (p.type === 'essay') $('#modelAnswer', fb).innerHTML = p.answer ? `<b>모범답안</b>${await md(breakSteps(p.answer))}` : '<span class="muted">등록된 모범답안이 없어요.</span>';
+    if (p.type === 'essay') {
+      $('#modelAnswer', fb).innerHTML = p.answer ? `<b>모범답안</b>${await md(breakSteps(p.answer))}` : '<span class="muted">등록된 모범답안이 없어요.</span>';
+      await renderEssayGrade(p, rec);
+    }
     $('#explain', fb).innerHTML = await explainHtml(p);
     await renderNote(p);
     if (fresh) fb.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -784,20 +792,175 @@ export default async function solve(root) {
   async function selfGrade(ok) {
     const p = cur();
     const rec = session.results[p.id];
-    if (!rec || rec.result !== 'self-pending' || busy) return;
+    if (!rec || rec.result !== 'self-pending' || busy || aiPending.has(p.id)) return;
     busy = true;
     try {
-      const { prev, stat } = await db.recordAnswer(p, ok);
-      stats.set(p.id, stat);
-      rec.result = ok ? 'self-correct' : 'self-wrong';
-      rec.prev = prev;
+      await setEssayResult(p, rec, ok);
       graded = rec;
       await save();
-      await applyResult(p, rec, false);
+      await refreshEssay(p, rec);
       updateMain();
     } finally {
       busy = false;
     }
+  }
+
+  // ---------- 서술형: 판정 기록 · 판정 바꾸기 · AI 채점 ----------
+  /** 서술형 판정 기록: 처음이면 기록하고, 이미 채점한 판정을 바꾸면 그 기록을 되돌린 뒤 다시 기록 */
+  async function setEssayResult(p, rec, ok) {
+    if (rec.result === 'self-pending') {
+      const { prev, stat } = await db.recordAnswer(p, ok);
+      stats.set(p.id, stat);
+      rec.prev = prev;
+    } else if ((rec.result === 'self-correct') !== ok) {
+      await db.restoreStat(p, rec.prev);
+      const { stat } = await db.recordAnswer(p, ok);
+      stats.set(p.id, stat);
+    }
+    rec.result = ok ? 'self-correct' : 'self-wrong';
+  }
+
+  async function flipEssay() {
+    const p = cur();
+    const rec = p && session.results[p.id];
+    if (!rec || (rec.result !== 'self-correct' && rec.result !== 'self-wrong') || busy || aiPending.has(p.id)) return;
+    busy = true;
+    try {
+      const ok = rec.result !== 'self-correct';
+      await setEssayResult(p, rec, ok);
+      if (rec.ai) rec.flipped = (rec.ai.verdict === 'correct') !== ok;
+      await save();
+      await refreshEssay(p, rec);
+      toast(ok ? '맞은 걸로 바꿨어요' : '틀린 걸로 바꿨어요 · 오답노트에 남아요', 'ok');
+    } finally {
+      busy = false;
+    }
+  }
+
+  /** 서술형 결과 제목 (AI가 부분 정답이라 한 건 따로 보여 줌) */
+  function essayHead(rec) {
+    if (rec.result === 'self-correct') return { cls: 'ok', title: '⭕ 맞았어요' };
+    if (rec.ai?.verdict === 'partial' && !rec.flipped) return { cls: 'part', title: '△ 부분 정답이에요' };
+    return { cls: 'bad', title: '❌ 틀렸어요' };
+  }
+
+  const VERDICT = { correct: ['ok', '⭕ 맞음'], partial: ['part', '△ 부분 정답'], wrong: ['bad', '❌ 틀림'] };
+
+  function prettyModel(id) {
+    const str = String(id || '');
+    let m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?!\d)/.exec(str);
+    if (m) return `Claude ${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}`;
+    m = /^gemini-(.+)$/.exec(str);
+    if (m) return `Gemini ${m[1].split('-').map((w) => (w ? w[0].toUpperCase() + w.slice(1) : w)).join(' ')}`;
+    return str || 'AI';
+  }
+
+  function aiWaitText(pid) {
+    const st = aiPending.get(pid);
+    if (!st) return '';
+    const left = Math.ceil(((st.waitUntil || 0) - Date.now()) / 1000);
+    if (left > 0) return `사용량 한도 때문에 ${left}초 기다렸다가 다시 채점해요…`;
+    return `${st.name}가 채점하고 있어요… ${Math.max(0, Math.round((Date.now() - st.at) / 1000))}초`;
+  }
+
+  async function aiCardHtml(rec) {
+    const a = rec.ai;
+    const [cls, label] = VERDICT[a.verdict] || VERDICT.wrong;
+    const list = async (arr) => (await Promise.all((arr || []).map((t) => mdInline(t)))).map((h) => `<li>${h}</li>`).join('');
+    const notes = [];
+    if (rec.flipped) notes.push('판정은 직접 바꿨어요.');
+    else if (a.verdict === 'partial') notes.push('부분 정답은 틀린 걸로 쳐서 오답노트에 남겨요.');
+    notes.push('AI 채점은 틀릴 수 있어요.');
+    return `<div class="ai-card">
+        <div class="ai-card-head">
+          <span class="ai-verdict ${cls}">${label}</span>
+          <span class="ai-score"><b>${a.score}</b>점</span>
+          <span class="ai-model tiny muted">🤖 ${esc(prettyModel(a.modelName))} 채점</span>
+        </div>
+        ${a.summary ? `<div class="ai-summary">${await mdInline(a.summary)}</div>` : ''}
+        ${a.good?.length ? `<div class="ai-sec good"><div class="ai-sec-title">잘 쓴 점</div><ul>${await list(a.good)}</ul></div>` : ''}
+        ${a.missing?.length ? `<div class="ai-sec miss"><div class="ai-sec-title">빠졌거나 틀린 점</div><ul>${await list(a.missing)}</ul></div>` : ''}
+        <div class="ai-foot tiny muted">${notes.join(' ')}</div>
+      </div>`;
+  }
+
+  /** 모범답안 아래: AI 채점 결과 · 채점 버튼(스스로 / AI) · 판정 바꾸기 */
+  async function renderEssayGrade(p, rec) {
+    const box = $('#essayGrade', root);
+    if (!box || cur() !== p) return;
+    const hasAnswer = !!String(rec.input || '').trim();
+    const pending = aiPending.has(p.id);
+    const err = aiErrors.get(p.id);
+    const out = [];
+    if (rec.ai) out.push(await aiCardHtml(rec));
+    if (pending) out.push(`<div class="ai-wait"><span class="spinner sm"></span><span id="aiWait">${esc(aiWaitText(p.id))}</span></div>`);
+    else if (err) out.push(`<div class="notice err small ai-err">${esc(err)}${/키가 없어요/.test(err) ? ' <a href="#/settings">설정 열기</a>' : ''}</div>`);
+    if (rec.result === 'self-pending') {
+      out.push(`<div class="grid-2" style="margin-top:10px"><button type="button" class="btn" data-act="self-wrong" ${pending ? 'disabled' : ''}>❌ 틀렸어요</button><button type="button" class="btn btn-primary" data-act="self-correct" ${pending ? 'disabled' : ''}>⭕ 맞았어요</button></div>`);
+      if (!hasAnswer) out.push('<div class="tiny muted" style="margin-top:6px">답안을 쓰지 않아서 AI 채점은 할 수 없어요.</div>');
+      else if (!pending) out.push('<button type="button" class="btn ai-grade-btn" data-act="ai-grade">🤖 AI에게 채점 받기</button>');
+    } else if (!pending) {
+      const ok = rec.result === 'self-correct';
+      out.push(`<div class="essay-tools">
+          ${hasAnswer ? `<button type="button" class="btn btn-ghost btn-sm" data-act="ai-grade">${rec.ai ? '↻ AI에게 다시 채점 받기' : '🤖 AI에게 채점 받기'}</button>` : ''}
+          <button type="button" class="btn btn-ghost btn-sm" data-act="essay-flip">${ok ? '❌ 틀린 걸로 바꾸기' : '⭕ 맞은 걸로 바꾸기'}</button>
+        </div>`);
+    }
+    box.innerHTML = out.join('');
+  }
+
+  /** 채점 결과 부분만 다시 그리기 (해설·필기는 그대로 둠) */
+  async function refreshEssay(p, rec) {
+    const fb = $('#feedback .feedback', root);
+    if (!fb || !$('#essayGrade', fb)) return applyResult(p, rec, false);
+    const h = rec.result === 'self-pending' ? { cls: 'neutral', title: '모범답안과 비교해 보세요' } : essayHead(rec);
+    fb.className = `feedback ${h.cls}`;
+    $('.fb-title', fb).textContent = h.title;
+    if (rec.result === 'self-wrong') $('details.explain', fb)?.setAttribute('open', '');
+    await renderEssayGrade(p, rec);
+  }
+
+  /** 서술형 답안을 AI에게 채점받아 판정까지 기록 (판정은 '맞은/틀린 걸로 바꾸기'로 고칠 수 있음) */
+  async function aiGrade() {
+    const p = cur();
+    const rec = p && session.results[p.id];
+    if (p?.type !== 'essay' || !rec || !DONE_RESULTS.has(rec.result) || aiPending.has(p.id) || busy) return;
+    const answer = String(rec.input || '').trim();
+    if (!answer) return;
+    const s = await db.getSettings();
+    const name = s.askProvider === 'claude' ? 'Claude' : 'Gemini';
+    aiErrors.delete(p.id);
+    if (!askReady(s)) {
+      aiErrors.set(p.id, `${name} API 키가 없어요. 설정 → AI에게 질문에서 키를 넣으면 AI가 채점해 줘요.`);
+      await renderEssayGrade(p, rec);
+      return;
+    }
+    aiPending.set(p.id, { at: Date.now(), name });
+    await renderEssayGrade(p, rec);
+    let g = null;
+    try {
+      g = await gradeEssay(p, answer, {
+        settings: s,
+        onWait: (ms) => { const st = aiPending.get(p.id); if (st) st.waitUntil = Date.now() + ms; },
+      });
+      rec.ai = { ...g, at: Date.now() };
+      delete rec.flipped;
+      await setEssayResult(p, rec, g.verdict === 'correct');
+      if (live || (await db.kvGet('session'))?.id === session.id) await save(); // 새 풀이를 시작했으면 덮어쓰지 않음
+    } catch (e) {
+      g = null;
+      aiErrors.set(p.id, `AI 채점을 못 했어요. ${e?.message || e}`);
+    } finally {
+      aiPending.delete(p.id);
+    }
+    if (!live) return;
+    const no = noOf(p) ? `${noOf(p)}번 ` : '';
+    if (cur() === p) {
+      await refreshEssay(p, rec);
+      updateMain();
+      if (g) $('.ai-card', root)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } else if (g) toast(`${no}AI 채점이 끝났어요 · ${VERDICT[g.verdict][1]} ${g.score}점`, 'ok', 3000);
+    else toast(`${no}${aiErrors.get(p.id)}`, 'err', 4000);
   }
 
   async function override() {
@@ -1095,6 +1258,8 @@ export default async function solve(root) {
     }
     else if (act === 'self-correct') await selfGrade(true);
     else if (act === 'self-wrong') await selfGrade(false);
+    else if (act === 'ai-grade') await aiGrade();
+    else if (act === 'essay-flip') await flipEssay();
     else if (act === 'original') { const p = cur(); viewOriginal(p.fileId, p.page); }
     else if (act === 'star') {
       const p = cur();
@@ -1138,6 +1303,7 @@ export default async function solve(root) {
 
   await show();
   return () => {
+    live = false;
     stopClock();
     // 이 화면에서 새 풀이를 시작해 나가는 경우(다시 풀기 등)엔 이미 새 세션이 저장돼 있으니 덮어쓰지 않음
     db.kvGet('session').then((s) => { if (s?.id === session.id) save(); }).catch(() => {});

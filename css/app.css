@@ -312,6 +312,29 @@ input:focus, select:focus, textarea:focus { outline: 2px solid color-mix(in srgb
 .fb-title { font-weight: 900; font-size: 1.15rem; }
 .feedback.ok .fb-title { color: var(--ok); }
 .feedback.bad .fb-title { color: var(--bad); }
+.feedback.part { background: var(--warn-bg); }
+.feedback.part .fb-title { color: var(--warn); }
+/* 서술형 AI 채점 */
+.ai-grade-btn { width: 100%; margin-top: 8px; }
+.ai-wait { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--surface); color: var(--muted); font-size: .92rem; }
+.ai-err { margin: 10px 0 0; }
+.ai-card { margin-top: 10px; padding: 12px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); overflow-wrap: anywhere; }
+.ai-card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ai-verdict { font-weight: 800; font-size: .9rem; padding: 2px 10px; border-radius: 999px; }
+.ai-verdict.ok { background: var(--ok-bg); color: var(--ok); }
+.ai-verdict.part { background: var(--warn-bg); color: var(--warn); }
+.ai-verdict.bad { background: var(--bad-bg); color: var(--bad); }
+.ai-score b { font-size: 1.3rem; }
+.ai-model { margin-left: auto; }
+.ai-summary { margin-top: 8px; }
+.ai-sec { margin-top: 8px; }
+.ai-sec-title { font-weight: 800; font-size: .88rem; }
+.ai-sec.good .ai-sec-title { color: var(--ok); }
+.ai-sec.miss .ai-sec-title { color: var(--bad); }
+.ai-sec ul { margin: 4px 0 0; padding-left: 1.2em; }
+.ai-sec li { margin: 2px 0; }
+.ai-foot { margin-top: 8px; }
+.essay-tools { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .fb-answer { margin-top: 4px; font-weight: 600; }
 .explain { margin-top: 12px; background: var(--surface); border-radius: 12px; padding: 4px 14px; border: 1px solid var(--border); }
 .explain > summary { cursor: pointer; font-weight: 800; padding: 8px 0; list-style-position: inside; }

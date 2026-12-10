@@ -1,4 +1,4 @@
-// Claude(Anthropic) API — 해설 화면의 'AI에게 질문'에 사용. 공식 JavaScript SDK를 브라우저에서 불러 씀.
+// Claude(Anthropic) API — 해설 화면의 'AI에게 질문'과 서술형 AI 채점에 사용. 공식 JavaScript SDK를 브라우저에서 불러 씀.
 // API 키는 이 기기(와 'API 키도 동기화'를 켰다면 내 Firebase)에만 저장되고, 질문할 때 Anthropic 서버로만 보내요.
 const SDK_URL = 'https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.14.0/+esm';
 
@@ -20,7 +20,7 @@ const FALLBACK_OK = /^claude-(?:fable-5-[12]|opus-5|opus-5-5|sonnet-5-5)$/;
 export class ClaudeError extends Error {
   constructor(kind, message) {
     super(message);
-    this.kind = kind; // auth | billing | notfound | rate | server | timeout | bad-request | network | refusal | empty | api | unknown
+    this.kind = kind; // auth | billing | notfound | rate | server | timeout | bad-request | network | refusal | empty | truncated | parse | api | unknown
   }
 }
 
@@ -77,6 +77,11 @@ export async function listClaudeModels(apiKey) {
   }
 }
 
+const create = (client, params) => (FALLBACK_OK.test(params.model)
+  ? client.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' })
+  : client.messages.create(params));
+const textOf = (res) => res.content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
+
 /**
  * 대화형 질문. messages: [{ role: 'user' | 'assistant', content }] (첫 줄은 user)
  * → { text, truncated, model }
@@ -91,13 +96,38 @@ export async function askClaude({ apiKey, model, system, messages }) {
     output_config: { effort: 'medium' }, // 공부 질문에 알맞은 깊이 (Opus 5.5의 기본값과 같음)
   };
   try {
-    const res = FALLBACK_OK.test(params.model)
-      ? await client.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' })
-      : await client.messages.create(params);
+    const res = await create(client, params);
     if (res.stop_reason === 'refusal') throw new ClaudeError('refusal', 'Claude가 이 질문에는 답하지 않았어요. 질문을 조금 바꿔서 다시 해 보세요.');
-    const text = res.content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
+    const text = textOf(res);
     if (!text) throw new ClaudeError('empty', 'Claude 응답이 비어 있어요.');
     return { text, truncated: res.stop_reason === 'max_tokens', model: res.model || params.model };
+  } catch (e) {
+    throw toClaudeError(Anthropic, e);
+  }
+}
+
+/**
+ * 정해진 모양(JSON 스키마)으로 답 받기 — 서술형 AI 채점에 사용.
+ * content: 보낼 내용 블록(그림·글), schema: 모든 object에 additionalProperties: false
+ * → { json, model }
+ */
+export async function askClaudeJSON({ apiKey, model, system, content, schema }) {
+  const { Anthropic, client } = await makeClient(apiKey);
+  const params = {
+    model: model || CLAUDE_DEFAULT_MODEL,
+    max_tokens: 16000,
+    system,
+    messages: [{ role: 'user', content }],
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
+  };
+  try {
+    const res = await create(client, params);
+    if (res.stop_reason === 'refusal') throw new ClaudeError('refusal', 'Claude가 이 요청에는 답하지 않았어요.');
+    if (res.stop_reason === 'max_tokens') throw new ClaudeError('truncated', 'Claude 응답이 길어서 잘렸어요. 다시 해 주세요.');
+    const text = textOf(res).replace(/^```(?:json)?\s*|\s*```$/g, '');
+    let json;
+    try { json = JSON.parse(text); } catch { throw new ClaudeError('parse', 'Claude 응답을 해석하지 못했어요. 다시 해 주세요.'); }
+    return { json, model: res.model || params.model };
   } catch (e) {
     throw toClaudeError(Anthropic, e);
   }

@@ -32,7 +32,7 @@ export default async function settingsView(root) {
       <div class="notice info small" style="margin:8px 0 0">무료 등급에서는 보낸 내용이 Google 서비스 개선에 쓰일 수 있어요. 개인정보가 담긴 파일은 올리지 마세요. 모델별 하루 사용 한도는 <a href="https://aistudio.google.com/" target="_blank" rel="noopener">AI Studio</a>에서 볼 수 있어요.</div>
     </div>
 
-    <div class="section-title" id="ask-section">AI에게 질문 (해설 화면)</div>
+    <div class="section-title" id="ask-section">AI에게 질문 · 서술형 AI 채점</div>
     <div class="card">
       <div class="field">
         <label for="askProvider">질문에 쓸 AI</label>
@@ -40,7 +40,7 @@ export default async function settingsView(root) {
           <option value="gemini" ${s.askProvider !== 'claude' ? 'selected' : ''}>Gemini — 위의 무료 키 사용</option>
           <option value="claude" ${s.askProvider === 'claude' ? 'selected' : ''}>Claude — 내 Anthropic API 키 (유료)</option>
         </select>
-        <div class="hint">풀이 화면에서 채점한 뒤 해설 아래 <b>🤖 AI에게 질문</b>을 누르면, 문제·정답·해설을 같이 보내서 물어볼 수 있어요.</div>
+        <div class="hint">풀이 화면에서 채점한 뒤 해설 아래 <b>🤖 AI에게 질문</b>을 누르면, 문제·정답·해설을 같이 보내서 물어볼 수 있어요. 서술형의 <b>🤖 AI에게 채점 받기</b>도 여기서 고른 AI가 해요.</div>
       </div>
       <div id="claudeBox" class="${s.askProvider === 'claude' ? '' : 'hidden'}">
         <div class="field">
