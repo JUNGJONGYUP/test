@@ -4,7 +4,7 @@ import { $, $$, esc, uid, pickFiles, normalizeImage, circled, parseNums, parseOX
 import { toast, confirmDialog, zoomImage } from '../ui.js';
 import { setLeaveGuard } from '../router.js';
 import { TYPES, issuesOf, snippet, normalizeAnswer } from '../model.js';
-import { md } from '../render.js';
+import { md, breakSteps } from '../render.js';
 import { cropFromOriginal } from '../viewer.js';
 import { startSession } from '../session.js';
 
@@ -284,7 +284,7 @@ export default async function editor(root, setId, arg) {
       f.question.value.trim(),
       type === 'mcq' ? choices.map((c, i) => `${circled(i + 1)} ${c}`).join('\n\n') : '',
       `**정답:** ${type === 'mcq' ? parseNums(ans).map(circled).join(', ') : ans || '(없음)'}`,
-      f.explanation.value.trim() && `**해설:** ${f.explanation.value.trim()}`,
+      f.explanation.value.trim() && `**해설:**\n${breakSteps(f.explanation.value.trim())}`,
     ].filter(Boolean);
     $('.preview-box', item).innerHTML = await md(parts.join('\n\n'));
   }

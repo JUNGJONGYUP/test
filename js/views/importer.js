@@ -7,7 +7,7 @@ import { prepareSource, runExtraction, mergeAnswerKey, analyzeSource, toFigure }
 import { listModels, pickModel, pickDefaultModel, PREFERRED_FALLBACKS, explainError } from '../gemini.js';
 import { startSession } from '../session.js';
 import { cleanProblem, TYPES, answerLabel, snippet, issuesOf } from '../model.js';
-import { renderInto } from '../render.js';
+import { renderInto, breakSteps } from '../render.js';
 import { looksLikeDirect, parseDirectText, AI_PROMPT, AI_PROMPT_ANSWERS, TEMPLATE_TEXT } from '../textformat.js';
 
 export default async function importer(root, setId) {
@@ -496,7 +496,7 @@ export default async function importer(root, setId) {
       p.question,
       p.type === 'mcq' ? p.choices.map((c, i) => `${circled(i + 1)} ${c}`).join('\n\n') : '',
       `**정답:** ${p.answer ? answerLabel(p) : '(없음)'}${p.multi ? ' (모두 골라야 정답)' : ''}`,
-      p.explanation && `**해설:** ${p.explanation}`,
+      p.explanation && `**해설:**\n${breakSteps(p.explanation)}`,
     ].filter(Boolean);
     const body = document.createElement('div');
     body.className = 'md';

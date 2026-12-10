@@ -171,6 +171,35 @@ export async function generateJSON({ key, model, system, parts, schema, signal, 
   }
 }
 
+/**
+ * 대화형 글 응답 (해설 화면의 'AI에게 질문').
+ * contents: [{ role: 'user' | 'model', parts: [{ text } | { inlineData: { mimeType, data } }] }]
+ */
+export async function generateText({ key, model, system, contents, signal }) {
+  for (let attempt = 0; ; attempt++) {
+    const body = { systemInstruction: { parts: [{ text: system }] }, contents };
+    try {
+      const data = await call(`models/${encodeURIComponent(model)}:generateContent`, { key, method: 'POST', body, signal, timeoutMs: 180000 });
+      if (data?.promptFeedback?.blockReason) throw new GeminiError('blocked', `AI가 질문을 거절했어요 (${data.promptFeedback.blockReason}).`);
+      const cand = data?.candidates?.[0];
+      const text = (cand?.content?.parts || []).filter((p) => !p.thought && typeof p.text === 'string').map((p) => p.text).join('').trim();
+      const fr = cand?.finishReason;
+      if (!text) {
+        if (['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'IMAGE_SAFETY'].includes(fr)) throw new GeminiError('blocked', `AI 안전 필터에 걸렸어요 (${fr}).`);
+        throw new GeminiError('empty', 'AI 응답이 비어 있어요.');
+      }
+      return { text, truncated: fr === 'MAX_TOKENS', model };
+    } catch (e) {
+      // 분당 한도·일시적 서버 오류는 잠깐 기다렸다가 두 번까지 다시
+      if ((e.kind === 'quota-minute' || e.kind === 'server') && attempt < 2) {
+        try { await sleepAbortable(Math.min(20000, e.retryMs ?? 4000 * (attempt + 1)), signal); } catch { throw new GeminiError('aborted', '중지했어요.'); }
+        continue;
+      }
+      throw e;
+    }
+  }
+}
+
 /** 사람이 읽을 수 있는 오류 설명 */
 export function explainError(e) {
   switch (e?.kind) {

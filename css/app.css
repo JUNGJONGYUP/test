@@ -406,7 +406,25 @@ pre.fmt {
 .note-actions { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; margin-top: 4px; }
 .note-actions .btn { min-height: 48px; }
 @media (max-width: 420px) { .note-meta { grid-template-columns: 1fr; gap: 0; } }
-.explain-tools { display: flex; justify-content: flex-end; padding-bottom: 8px; }
+.explain-tools { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 4px; padding-bottom: 8px; }
+
+/* ---------- AI에게 질문 ---------- */
+.ask-meta { margin-bottom: 8px; }
+.ask-log { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 10px; }
+.ask-empty { text-align: center; padding: 14px 0; }
+.ask-q {
+  align-self: flex-end; max-width: 88%; padding: 8px 12px; border-radius: 14px 14px 4px 14px;
+  background: var(--primary); color: var(--primary-text); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.ask-a { padding: 10px 12px; border-radius: 14px 14px 14px 4px; background: var(--surface-2); overflow-wrap: anywhere; }
+.ask-a.pending { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.ask-a.err { background: var(--bad-bg); color: var(--bad); }
+.ask-a-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: -4px; }
+.ask-quick { margin-bottom: 8px; }
+.ask-input { display: flex; gap: 8px; align-items: flex-end; }
+.ask-input textarea { flex: 1; min-height: 44px; }
+.ask-input .btn { flex: none; }
+.spinner.sm { width: 16px; height: 16px; margin: 0; border-width: 2px; flex: none; }
 
 /* ---------- 오답노트 접기 ---------- */
 .fold-tools { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; }

@@ -4,6 +4,7 @@ import * as sync from '../sync.js';
 import { $, esc, fmtAgo, downloadFile, pickFiles, decodeText, copyText } from '../util.js';
 import { toast, confirmDialog, openModal } from '../ui.js';
 import { listModels, pickModel, pickDefaultModel, PREFERRED_FALLBACKS, explainError } from '../gemini.js';
+import { listClaudeModels, CLAUDE_MODELS, CLAUDE_DEFAULT_MODEL } from '../claude.js';
 import { installState, promptInstall } from '../install.js';
 
 export default async function settingsView(root) {
@@ -29,6 +30,35 @@ export default async function settingsView(root) {
       <div class="field"><label for="fallback">한도 초과 시 대체 모델</label><select id="fallback"></select></div>
       <label class="check"><input type="checkbox" id="autoFallback" ${s.autoFallback ? 'checked' : ''}><span>오늘 무료 한도를 다 쓰면 대체 모델로 자동 전환</span></label>
       <div class="notice info small" style="margin:8px 0 0">무료 등급에서는 보낸 내용이 Google 서비스 개선에 쓰일 수 있어요. 개인정보가 담긴 파일은 올리지 마세요. 모델별 하루 사용 한도는 <a href="https://aistudio.google.com/" target="_blank" rel="noopener">AI Studio</a>에서 볼 수 있어요.</div>
+    </div>
+
+    <div class="section-title" id="ask-section">AI에게 질문 (해설 화면)</div>
+    <div class="card">
+      <div class="field">
+        <label for="askProvider">질문에 쓸 AI</label>
+        <select id="askProvider">
+          <option value="gemini" ${s.askProvider !== 'claude' ? 'selected' : ''}>Gemini — 위의 무료 키 사용</option>
+          <option value="claude" ${s.askProvider === 'claude' ? 'selected' : ''}>Claude — 내 Anthropic API 키 (유료)</option>
+        </select>
+        <div class="hint">풀이 화면에서 채점한 뒤 해설 아래 <b>🤖 AI에게 질문</b>을 누르면, 문제·정답·해설을 같이 보내서 물어볼 수 있어요.</div>
+      </div>
+      <div id="claudeBox" class="${s.askProvider === 'claude' ? '' : 'hidden'}">
+        <div class="field">
+          <label for="ckey">Claude API 키</label>
+          <div class="row nowrap">
+            <input type="password" id="ckey" value="${esc(s.claudeKey)}" placeholder="sk-ant-…" autocomplete="off" spellcheck="false">
+            <button type="button" class="btn" data-act="toggle-ckey" style="flex:none;white-space:nowrap">보기</button>
+          </div>
+          <div class="hint"><a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Claude Console → API Keys</a>에서 키를 만들어 붙여넣어요. Claude Pro 같은 월 구독과는 따로, Console의 <a href="https://platform.claude.com/settings/billing" target="_blank" rel="noopener">결제(Billing)</a>에 크레딧을 넣어 두면 쓴 만큼 빠져나가요.</div>
+        </div>
+        <button type="button" class="btn btn-primary" data-act="save-ckey">저장하고 연결 확인</button>
+        <div id="ckeyStatus" class="small" style="margin-top:8px"></div>
+        <div class="field" style="margin-top:12px">
+          <label for="claudeModel">Claude 모델</label>
+          <select id="claudeModel"></select>
+          <div class="hint">Opus가 가장 정확하고, Sonnet·Haiku로 갈수록 값이 싸고 빨라요.</div>
+        </div>
+      </div>
     </div>
 
     <div class="section-title" id="sync-section">기기 간 동기화 — Firebase (무료)</div>
@@ -94,6 +124,32 @@ export default async function settingsView(root) {
     $('#fallback', root).innerHTML = mk(s.fallbackModel, '자동 선택 (가벼운 모델)');
   }
   await fillModels();
+
+  // ---------- Claude 모델 목록 ----------
+  async function fillClaudeModels() {
+    const list = (await db.kvGet('claudeModels', null)) || CLAUDE_MODELS;
+    const cur = s.claudeModel || CLAUDE_DEFAULT_MODEL;
+    const all = list.some((m) => m.id === cur) ? list : [{ id: cur, name: cur }, ...list];
+    $('#claudeModel', root).innerHTML = all
+      .map((m) => `<option value="${esc(m.id)}" ${m.id === cur ? 'selected' : ''}>${esc(m.name && m.name !== m.id ? `${m.name} (${m.id})` : m.id)}</option>`).join('');
+  }
+  await fillClaudeModels();
+
+  async function checkClaudeKey() {
+    const statusEl = $('#ckeyStatus', root);
+    const key = $('#ckey', root).value.trim();
+    s = await db.updateSettings({ claudeKey: key });
+    if (!key) { statusEl.textContent = '키를 지웠어요.'; return; }
+    statusEl.innerHTML = '<span class="muted">연결 확인 중…</span>';
+    try {
+      const models = await listClaudeModels(key);
+      if (models.length) await db.kvSet('claudeModels', models);
+      await fillClaudeModels();
+      statusEl.innerHTML = `<span class="st-ok">✅ 연결됐어요${models.length ? ` · 쓸 수 있는 모델 ${models.length}개` : ''}</span>`;
+    } catch (e) {
+      statusEl.innerHTML = `<span class="st-bad">❌ ${esc(e.message)}</span>`;
+    }
+  }
 
   async function checkKey() {
     const statusEl = $('#keyStatus', root);
@@ -170,7 +226,7 @@ export default async function settingsView(root) {
         <button type="button" class="btn btn-sm btn-ghost" data-act="check-fb">연결 점검</button>
       </div>
       <div id="fbCheck" class="small stack" style="margin-top:8px"></div>
-      <label class="check"><input type="checkbox" id="syncKey" ${s.syncKey ? 'checked' : ''}><span>Gemini API 키도 동기화 <span class="small muted">(내 Firebase에 저장돼서 다른 기기에서 키를 다시 안 넣어도 돼요)</span></span></label>
+      <label class="check"><input type="checkbox" id="syncKey" ${s.syncKey ? 'checked' : ''}><span>API 키(Gemini·Claude)도 동기화 <span class="small muted">(내 Firebase에 저장돼서 다른 기기에서 키를 다시 안 넣어도 돼요)</span></span></label>
       <details style="margin-top:6px"><summary class="small">보안 규칙 · 내 사용자 ID</summary>
         <pre class="code">${esc(sync.RULES)}</pre>
         <div class="small">사용자 ID: <code>${esc(st.user.uid)}</code></div>
@@ -200,6 +256,10 @@ export default async function settingsView(root) {
     else if (id === 'showExplain') s = await db.updateSettings({ showExplainOnCorrect: e.target.checked });
     else if (id === 'showTimer') s = await db.updateSettings({ showTimer: e.target.checked });
     else if (id === 'shuffleChoices') s = await db.updateSettings({ shuffleChoices: e.target.checked });
+    else if (id === 'askProvider') {
+      s = await db.updateSettings({ askProvider: e.target.value });
+      $('#claudeBox', root).classList.toggle('hidden', e.target.value !== 'claude');
+    } else if (id === 'claudeModel') s = await db.updateSettings({ claudeModel: e.target.value });
     else if (id === 'syncKey') {
       s = await db.updateSettings({ syncKey: e.target.checked });
       toast(e.target.checked ? 'API 키도 동기화할게요' : 'API 키는 이 기기에만 둘게요');
@@ -218,6 +278,14 @@ export default async function settingsView(root) {
     } else if (act === 'save-key') {
       b.disabled = true;
       await checkKey();
+      b.disabled = false;
+    } else if (act === 'toggle-ckey') {
+      const input = $('#ckey', root);
+      input.type = input.type === 'password' ? 'text' : 'password';
+      b.textContent = input.type === 'password' ? '보기' : '숨기기';
+    } else if (act === 'save-ckey') {
+      b.disabled = true;
+      await checkClaudeKey();
       b.disabled = false;
     } else if (act === 'guide') {
       showGuide();

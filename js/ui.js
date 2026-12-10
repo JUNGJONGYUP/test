@@ -45,7 +45,7 @@ export function openModal({ title = '', body = '', actions = [{ label: '닫기',
     const onKey = (e) => { if (e.key === 'Escape' && dismissible) close(null); };
     wrap.addEventListener('click', async (e) => {
       if (dismissible && (e.target === wrap || e.target.closest('[data-close]'))) return close(null);
-      const b = e.target.closest('[data-i]');
+      const b = e.target.closest('.modal-actions [data-i]');
       if (!b || !wrap.contains(b)) return;
       const a = actions[+b.dataset.i];
       if (a.onClick) {

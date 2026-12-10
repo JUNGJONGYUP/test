@@ -120,12 +120,17 @@ export const DEFAULT_SETTINGS = {
   showExplainOnCorrect: false,
   showTimer: true,
   shuffleChoices: false, // 객관식 보기 순서를 풀 때마다 섞기
+  askProvider: 'gemini', // 해설 화면 'AI에게 질문'에 쓸 AI: gemini | claude
+  claudeKey: '',
+  claudeModel: 'claude-opus-5-5',
   chunkSize: 4,
   sendPdfText: true,
   syncKey: false,
   firebaseConfig: null,
 };
-const SYNCED_SETTING_KEYS = ['model', 'fallbackModel', 'autoFallback', 'wrongRule', 'instantGrade', 'showExplainOnCorrect', 'showTimer', 'shuffleChoices', 'chunkSize', 'sendPdfText', 'syncKey'];
+const SYNCED_SETTING_KEYS = ['model', 'fallbackModel', 'autoFallback', 'wrongRule', 'instantGrade', 'showExplainOnCorrect', 'showTimer', 'shuffleChoices', 'askProvider', 'claudeModel', 'chunkSize', 'sendPdfText', 'syncKey'];
+// 'API 키도 동기화'를 켰을 때만 내 Firebase로 옮기는 키
+const SECRET_KEYS = ['geminiKey', 'claudeKey'];
 
 export async function getSettings() {
   return { ...DEFAULT_SETTINGS, ...(await kvGet('settings', {})) };
@@ -134,7 +139,7 @@ export async function getSettings() {
 export async function updateSettings(patch, { fromSync = false } = {}) {
   const cur = await kvGet('settings', {});
   const next = { ...cur, ...patch };
-  const touchesSynced = Object.keys(patch).some((k) => SYNCED_SETTING_KEYS.includes(k) || (k === 'geminiKey' && next.syncKey));
+  const touchesSynced = Object.keys(patch).some((k) => SYNCED_SETTING_KEYS.includes(k) || (SECRET_KEYS.includes(k) && next.syncKey));
   const track = !fromSync && touchesSynced;
   await run(track ? ['kv', 'outbox'] : ['kv'], 'readwrite', (tx) => {
     tx.objectStore('kv').put({ k: 'settings', v: next });
@@ -148,7 +153,7 @@ export async function getSyncedSettings() {
   const s = await getSettings();
   const out = {};
   for (const k of SYNCED_SETTING_KEYS) out[k] = s[k] ?? null;
-  out.geminiKey = s.syncKey ? (s.geminiKey || '') : null;
+  for (const k of SECRET_KEYS) out[k] = s.syncKey ? (s[k] || '') : null;
   return out;
 }
 
@@ -157,10 +162,10 @@ export async function applyRemoteSettings(data) {
   const local = await getSettings();
   const patch = {};
   for (const k of SYNCED_SETTING_KEYS) if (data[k] !== undefined && data[k] !== null) patch[k] = data[k];
-  if (data.syncKey && data.geminiKey) patch.geminiKey = data.geminiKey;
+  for (const k of SECRET_KEYS) if (data.syncKey && data[k]) patch[k] = data[k];
   if (Object.keys(patch).length) await updateSettings(patch, { fromSync: true });
   // 'API 키도 동기화'는 켜져 있는데 서버에 키가 없고 이 기기엔 키가 있으면 → 이 기기의 키를 올림
-  if (data.syncKey && !data.geminiKey && local.geminiKey) {
+  if (data.syncKey && SECRET_KEYS.some((k) => !data[k] && local[k])) {
     await enqueueSettings();
     return true;
   }
@@ -409,7 +414,7 @@ export async function exportBackup({ includeKey = false } = {}) {
   ]);
   const s = { ...settings };
   delete s.firebaseConfig;
-  if (!includeKey) delete s.geminiKey;
+  if (!includeKey) for (const k of SECRET_KEYS) delete s[k];
   return { format: 'siheompan-backup', version: 1, exportedAt: new Date().toISOString(), sets, problems, stats, figures, settings: s };
 }
 
@@ -434,7 +439,7 @@ export async function importBackup(data) {
   if (data.settings) {
     const patch = { ...data.settings };
     delete patch.firebaseConfig;
-    if (!patch.geminiKey) delete patch.geminiKey;
+    for (const k of SECRET_KEYS) if (!patch[k]) delete patch[k];
     await updateSettings(patch);
   }
   return counts;

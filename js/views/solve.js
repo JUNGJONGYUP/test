@@ -3,10 +3,11 @@ import * as db from '../db.js';
 import { $, $$, esc, circled, parseNums, parseOX, fmtClock, fmtDuration, splitAccepted, plain, normText, debounce, shuffle } from '../util.js';
 import { toast, zoomImage, openModal } from '../ui.js';
 import { go } from '../router.js';
-import { md, mdInline } from '../render.js';
+import { md, mdInline, breakSteps } from '../render.js';
 import { TYPES, grade, answerLabel, choiceCount, snippet } from '../model.js';
 import { viewOriginal, hasOriginal } from '../viewer.js';
 import { startSession } from '../session.js';
+import { openAsk } from './ask.js';
 
 const DONE_RESULTS = new Set(['correct', 'wrong', 'unknown', 'self-correct', 'self-wrong', 'self-pending']);
 const KK_PASS = 0.9; // 자판 깜지: 이만큼 같으면 한 번 쓴 것으로
@@ -385,9 +386,9 @@ export default async function solve(root) {
         parts.push(`<div class="kk-choices">${texts.map((t, x) => `<div class="${right.includes(x + 1) ? 'kk-right' : ''}">${circled(x + 1)} ${t}</div>`).join('')}</div>`);
       }
     }
-    parts.push(`<div class="kk-ans"><span class="kk-label">정답</span> ${ans ? (p.type === 'essay' ? await md(ans) : await mdInline(ans)) : '<span class="muted">정답이 등록되지 않았어요 (편집에서 넣을 수 있어요)</span>'}</div>`);
+    parts.push(`<div class="kk-ans"><span class="kk-label">정답</span> ${ans ? (p.type === 'essay' ? await md(breakSteps(ans)) : await mdInline(ans)) : '<span class="muted">정답이 등록되지 않았어요 (편집에서 넣을 수 있어요)</span>'}</div>`);
     if (kkPrefs.content === 'qae') {
-      parts.push(`<div class="kk-exp"><span class="kk-label">해설</span>${p.explanation ? await md(p.explanation) : '<span class="muted"> 등록된 해설이 없어요</span>'}</div>`);
+      parts.push(`<div class="kk-exp"><span class="kk-label">해설</span>${p.explanation ? await md(breakSteps(p.explanation)) : '<span class="muted"> 등록된 해설이 없어요</span>'}</div>`);
     }
     box.innerHTML = parts.join('');
   }
@@ -614,17 +615,20 @@ export default async function solve(root) {
           <summary>해설</summary>
           ${curOrder && /[①-⑳]|\d\s*번/.test(p.explanation || '') ? '<div class="shuffle-note small muted">🔀 보기 순서를 섞어서 보여 줬어요. 해설의 번호는 원래 순서예요 (보기 오른쪽의 ‘원래 번호’를 보세요).</div>' : ''}
           <div class="md" id="explain"></div>
-          <div class="explain-tools"><button type="button" class="btn btn-ghost btn-sm" data-act="write-exp">${expBtnLabel(p)}</button></div>
+          <div class="explain-tools">
+            <button type="button" class="btn btn-ghost btn-sm" data-act="ask-ai">🤖 AI에게 질문</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-act="write-exp">${expBtnLabel(p)}</button>
+          </div>
         </details>
       </div>`;
-    if (p.type === 'essay') $('#modelAnswer', fb).innerHTML = p.answer ? `<b>모범답안</b>${await md(p.answer)}` : '<span class="muted">등록된 모범답안이 없어요.</span>';
+    if (p.type === 'essay') $('#modelAnswer', fb).innerHTML = p.answer ? `<b>모범답안</b>${await md(breakSteps(p.answer))}` : '<span class="muted">등록된 모범답안이 없어요.</span>';
     $('#explain', fb).innerHTML = await explainHtml(p);
     if (fresh) fb.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
   const expBtnLabel = (p) => (p.explanation ? '✏️ 해설 고치기' : '✏️ 해설 쓰기');
   const explainHtml = async (p) => (p.explanation
-    ? md(p.explanation)
+    ? md(breakSteps(p.explanation))
     : '<p class="muted">등록된 해설이 없어요. 아래 ‘해설 쓰기’로 직접 적어 둘 수 있어요.</p>');
 
   /** 풀던 자리에서 바로 해설 쓰기·고치기 */
@@ -932,6 +936,20 @@ export default async function solve(root) {
     else if (act === 'override') await override();
     else if (act === 'undo-accept' || act === 'unaccept') await undoAccept();
     else if (act === 'write-exp') await writeExplanation();
+    else if (act === 'ask-ai') {
+      const p = cur();
+      await openAsk({
+        p,
+        rec: session.results[p.id],
+        onExplanationChange: async () => {
+          if (cur() !== p) return;
+          const el = $('#explain', root);
+          if (el) el.innerHTML = await explainHtml(p);
+          const wb = $('[data-act="write-exp"]', root);
+          if (wb) wb.textContent = expBtnLabel(p);
+        },
+      });
+    }
     else if (act === 'shuffle') {
       settings.shuffleChoices = !settings.shuffleChoices;
       await db.updateSettings({ shuffleChoices: settings.shuffleChoices });
