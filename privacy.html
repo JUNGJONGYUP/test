@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="시험판 개인정보처리방침: 어떤 정보를 어디에 저장하고, 계정과 데이터를 어떻게 지우는지 안내해요.">
+  <title>개인정보처리방침 — 시험판</title>
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <style>
+    :root { --fg: #1f2330; --muted: #5d6475; --bg: #f6f7fb; --card: #fff; --border: #e3e6ee; --primary: #4f46e5; }
+    @media (prefers-color-scheme: dark) {
+      :root { --fg: #e8eaf0; --muted: #a3a9b8; --bg: #171a23; --card: #1f2330; --border: #2e3342; --primary: #a5a0ff; }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--fg);
+      font: 16px/1.7 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+      word-break: keep-all; overflow-wrap: anywhere;
+    }
+    main { max-width: 760px; margin: 0 auto; padding: 16px 18px 56px; }
+    a { color: var(--primary); }
+    h1 { font-size: 1.55rem; margin: 14px 0 2px; }
+    h2 { font-size: 1.12rem; margin: 30px 0 8px; scroll-margin-top: 12px; }
+    h3 { font-size: 1rem; margin: 18px 0 6px; }
+    p { margin: 6px 0; }
+    ul, ol { padding-left: 1.35em; margin: 6px 0; }
+    li { margin: 4px 0; }
+    .muted { color: var(--muted); }
+    .back { display: inline-block; padding: 6px 0; font-weight: 600; text-decoration: none; }
+    .box { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin: 14px 0; }
+    .box ul { margin: 4px 0; }
+    table { width: 100%; border-collapse: collapse; background: var(--card); font-size: .95rem; margin: 8px 0; }
+    th, td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; }
+    th { width: 28%; font-weight: 600; }
+    @media (max-width: 480px) { th { width: 34%; } }
+  </style>
+</head>
+<body>
+<main>
+  <a class="back" href="./">← 시험판으로 돌아가기</a>
+  <h1>개인정보처리방침</h1>
+  <p class="muted">시행일: 2026년 12월 17일</p>
+
+  <p>시험판(<a href="https://jungjongyup.github.io/test/">https://jungjongyup.github.io/test/</a>, 이하 ‘앱’)은 문제집을 풀고 오답을 정리하는 학습용 웹앱이에요. 앱 운영자(이하 ‘운영자’)는 「개인정보 보호법」에 따라 이용자의 개인정보를 보호하고, 어떤 정보를 어디에 저장하며 어떻게 지울 수 있는지 이 방침으로 알려 드려요.</p>
+
+  <div class="box">
+    <b>한눈에 보기</b>
+    <ul>
+      <li>계정 없이 쓰면 문제집·풀이 기록·설정이 모두 <b>이 기기(브라우저) 안에만</b> 저장되고, 운영자에게는 아무것도 전송되지 않아요.</li>
+      <li>기기 간 동기화 계정을 만들면 이메일 주소와 동기화 데이터가 <b>Google Firebase 서버</b>에 저장돼요.</li>
+      <li>AI 기능은 이용자가 직접 넣은 API 키로, 이용자의 기기에서 Google·Anthropic에 <b>바로</b> 보내요. 운영자의 서버를 거치지 않아요.</li>
+      <li>계정과 서버 데이터는 앱 안에서 언제든 직접 지울 수 있어요. → <a href="#delete">계정과 데이터 삭제</a></li>
+      <li>광고나 방문 분석을 위한 쿠키·추적 도구는 쓰지 않아요.</li>
+    </ul>
+  </div>
+
+  <h2 id="items">1. 처리하는 개인정보와 목적</h2>
+
+  <h3>1-1. 이 기기 안에만 저장되는 정보</h3>
+  <ul>
+    <li>문제집·문제·그림, 풀이 기록과 오답노트, 필기, AI에게 한 질문과 답, 앱 설정, 이용자가 넣은 API 키, 올린 원본 파일(PDF 등)</li>
+    <li>이용자의 브라우저 저장소(IndexedDB)에만 저장돼요. 운영자는 이 정보를 받거나 볼 수 없어요.</li>
+  </ul>
+
+  <h3>1-2. 기기 간 동기화 계정을 만든 경우 (선택)</h3>
+  <table>
+    <tr><th>항목</th><td>이메일 주소, 비밀번호, 사용자 ID, 가입·최근 로그인 시각, 동기화 데이터(문제집·문제·그림·풀이 기록·오답노트·필기·앱 설정), ‘API 키도 동기화’를 켰다면 Gemini·Claude API 키</td></tr>
+    <tr><th>자동으로 생기는 정보</th><td>로그인할 때의 접속 IP 주소와 브라우저 정보(User-Agent) — Firebase가 보안과 부정 이용을 막는 데 써요</td></tr>
+    <tr><th>목적</th><td>회원 확인과 로그인, 여러 기기 사이의 데이터 동기화, 비밀번호 재설정 메일 보내기</td></tr>
+  </table>
+  <ul>
+    <li>비밀번호는 Firebase Authentication이 암호화(해시)해서 보관하고, 운영자도 알 수 없어요.</li>
+    <li>원본 파일(PDF 등)과 AI에게 한 질문·답은 동기화하지 않아요. (AI의 답을 해설에 덧붙이면 그 해설은 문제 데이터로 동기화돼요.)</li>
+  </ul>
+
+  <h3>1-3. AI 기능을 쓰는 경우 (선택)</h3>
+  <ul>
+    <li>‘AI로 문제 읽기’, ‘AI에게 질문’, ‘서술형 AI 채점’을 쓰면 고른 파일이나 문제·정답·해설·이용자의 답안이, 이용자가 넣은 API 키로 Google(Gemini API)이나 Anthropic(Claude API)에 바로 전송돼요.</li>
+    <li>이 내용은 운영자의 서버를 거치지 않고, 운영자가 받거나 저장하지도 않아요. 이용자와 각 회사 사이에서 그 회사의 약관과 개인정보처리방침에 따라 처리돼요.
+      (<a href="https://policies.google.com/privacy?hl=ko" target="_blank" rel="noopener">Google 개인정보처리방침</a> · <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noopener">Gemini API 추가 약관</a> · <a href="https://www.anthropic.com/legal/privacy" target="_blank" rel="noopener">Anthropic 개인정보처리방침</a>)</li>
+    <li>Gemini API 무료 등급에서는 보낸 내용이 Google의 제품 개선에 쓰이고, 사람이 검토할 수도 있어요. 개인정보가 담긴 파일이나 글은 보내지 마세요.</li>
+  </ul>
+
+  <h3>1-4. 사이트 접속</h3>
+  <ul>
+    <li>앱은 GitHub Pages에서 제공돼요. GitHub는 보안을 위해 방문자의 IP 주소를 기록할 수 있어요.</li>
+    <li>화면을 그리는 데 필요한 프로그램(라이브러리)을 jsDelivr와 Google(gstatic.com)에서 받아 와요. 이때 접속 IP 주소 같은 기본 접속 정보가 그 업체에 전달될 수 있어요.</li>
+  </ul>
+
+  <h2 id="retention">2. 보유 기간과 파기</h2>
+  <ul>
+    <li><b>이 기기 안의 정보</b>: 이용자가 지울 때까지 남아요. 설정 → 데이터 → [이 기기의 데이터 모두 지우기]나 브라우저의 ‘사이트 데이터 삭제’로 지울 수 있어요.</li>
+    <li><b>동기화 계정과 서버 데이터</b>: 계정을 지울 때까지 보관해요. 계정을 지우면 서버의 동기화 데이터와 계정을 바로 지우고, Google 시스템의 백업에서도 180일 안에 완전히 지워져요.</li>
+    <li><b>접속 IP 기록</b>: Firebase가 몇 주 동안 보관한 뒤 지워요.</li>
+    <li>서버의 데이터는 Firebase의 삭제 기능으로 지우며, 종이 문서로는 개인정보를 보관하지 않아요.</li>
+  </ul>
+
+  <h2 id="third-party">3. 제3자 제공</h2>
+  <p>운영자는 이용자의 개인정보를 다른 사람이나 회사에 제공하거나 팔지 않아요. 다만 법령에 따라 수사기관 등이 정해진 절차로 요구하는 경우는 예외예요.</p>
+
+  <h2 id="transfer">4. 처리 위탁과 국외 이전</h2>
+  <p>동기화 계정의 로그인과 데이터 저장은 Google의 Firebase 서비스에 맡겨 처리해요. 이 과정에서 개인정보가 국외(미국)로 이전돼요.</p>
+  <table>
+    <tr><th>이전받는 자</th><td>Google LLC (Firebase Authentication, Cloud Firestore)<br>연락처: <a href="https://firebase.google.com/support/privacy" target="_blank" rel="noopener">firebase.google.com/support/privacy</a></td></tr>
+    <tr><th>이전되는 국가</th><td>로그인 정보: 미국 (Firebase Authentication은 미국 데이터센터에서만 운영돼요)<br>동기화 데이터: 대한민국 서울 (Google Cloud asia-northeast3 지역의 Cloud Firestore)</td></tr>
+    <tr><th>이전 시기와 방법</th><td>계정을 만들거나 로그인·동기화할 때마다, 인터넷으로 (HTTPS 암호화 전송)</td></tr>
+    <tr><th>이전 항목</th><td>위 1-2의 정보</td></tr>
+    <tr><th>이용 목적</th><td>로그인, 데이터 저장과 동기화</td></tr>
+    <tr><th>보유·이용 기간</th><td>계정을 지울 때까지 (지운 뒤 백업에서도 180일 안에 완전히 삭제)</td></tr>
+  </table>
+  <ul>
+    <li>국외 이전을 원하지 않으면 동기화 계정을 만들지 않으면 돼요. 계정 없이도 이 기기 안에서 앱의 기능을 그대로 쓸 수 있어요. (여러 기기 사이의 동기화만 안 돼요.)</li>
+    <li>설정에서 자신의 Firebase 프로젝트를 연결해 쓰면 그 데이터는 이용자 본인의 프로젝트에 저장되고, 운영자는 접근할 수 없어요.</li>
+    <li>1-3의 AI 기능(Google LLC·Anthropic PBC, 미국)은 이용자가 직접 발급받은 API 키로 이용하는 서비스라, 운영자가 맡기거나 이전하는 것이 아니에요.</li>
+  </ul>
+
+  <h2 id="rights">5. 이용자의 권리와 행사 방법</h2>
+  <p>이용자는 언제든 자신의 개인정보를 열람·정정·삭제하거나 처리를 멈추라고 요구할 수 있어요. 대부분은 앱 안에서 바로 할 수 있어요.</p>
+  <ul>
+    <li><b>보기·고치기</b>: 문제집과 풀이 기록은 앱 화면에서 보고 고칠 수 있어요.</li>
+    <li><b>내 데이터 받기</b>: 설정 → 데이터 → [전체 백업 내보내기]</li>
+    <li><b>처리 멈추기</b>: 설정 → 기기 간 동기화 → [로그아웃] (서버로 보내는 것을 멈춰요)</li>
+    <li><b>지우기</b>: 설정 → 기기 간 동기화 → [계정 삭제] (<a href="#delete">아래 6번</a>)</li>
+  </ul>
+  <p>그 밖의 요청은 <a href="#contact">9번 문의처</a>로 보내 주세요. 확인한 뒤 지체 없이 처리할게요.</p>
+  <p><b>만 14세 미만 아동</b>: 보호자 동의를 받는 절차가 없으니 동기화 계정을 만들지 말아 주세요. 계정 없이 이 기기 안에서는 쓸 수 있어요. 만 14세 미만 아동의 계정인 것을 알게 되면 계정을 지울 수 있어요.</p>
+
+  <h2 id="delete">6. 계정과 데이터 삭제</h2>
+  <p>앱 안에서 직접 지울 수 있어요.</p>
+  <ol>
+    <li>앱(<a href="https://jungjongyup.github.io/test/">https://jungjongyup.github.io/test/</a>)을 열고 아래쪽 [설정] → <b>기기 간 동기화</b>로 가요.</li>
+    <li>로그인한 상태에서 <b>[계정 삭제]</b>를 누르고, 안내를 확인한 뒤 비밀번호를 넣어요.</li>
+    <li>서버에 있는 동기화 데이터(문제집·문제·그림·풀이 기록·필기·설정)와 계정이 바로 지워져요. 되돌릴 수 없어요.</li>
+  </ol>
+  <ul>
+    <li>이 기기에 저장된 문제집은 지워지지 않아요. 그것까지 지우려면 설정 → 데이터 → [이 기기의 데이터 모두 지우기]를 누르세요.</li>
+    <li>앱을 지웠거나 휴대폰을 바꿨어도, 아무 기기의 웹 브라우저에서 위 주소로 들어가 같은 이메일로 로그인한 뒤 지울 수 있어요.</li>
+    <li>비밀번호를 잊었다면 로그인 칸의 [비밀번호 재설정 메일]로 비밀번호를 바꾼 뒤 지우세요.</li>
+    <li>그래도 직접 지울 수 없으면 <a href="#contact">9번 문의처</a>로 알려 주세요. 본인 확인 뒤 대신 지워 드려요.</li>
+    <li>서버에서 지운 데이터는 Google 시스템의 백업에서도 180일 안에 완전히 지워져요.</li>
+  </ul>
+
+  <h2 id="security">7. 안전성 확보 조치</h2>
+  <ul>
+    <li>앱과 서버 사이의 모든 통신은 HTTPS로 암호화돼요.</li>
+    <li>서버 데이터는 Firestore 보안 규칙으로 막아 두어, 로그인한 본인만 자기 데이터를 읽고 쓸 수 있어요.</li>
+    <li>비밀번호는 Firebase Authentication이 암호화(해시)해서 보관해요.</li>
+    <li>운영자는 서비스 관리를 위해 Firebase 관리 화면에서 저장된 데이터에 접근할 수 있지만, 이용자의 요청 처리나 오류 해결처럼 꼭 필요한 경우가 아니면 열어 보지 않아요.</li>
+    <li>API 키는 기본적으로 이 기기에만 저장되고, ‘API 키도 동기화’를 켠 경우에만 서버에 저장돼요.</li>
+  </ul>
+
+  <h2 id="cookies">8. 자동 수집 장치(쿠키 등)</h2>
+  <ul>
+    <li>광고나 방문 분석을 위한 쿠키·추적 도구를 쓰지 않아요.</li>
+    <li>앱 데이터와 로그인 상태를 유지하려고 브라우저 저장소(IndexedDB 등)를 써요. 브라우저 설정에서 이 사이트의 데이터를 지우면 함께 지워져요. (동기화나 백업을 안 한 데이터는 되살릴 수 없어요.)</li>
+  </ul>
+  <!-- 운영자 메모: 광고(구글 애드센스·카카오 애드핏 등)를 붙이면 이 8번에 광고 쿠키·맞춤 광고와 거부 방법(광고 설정 링크)을 꼭 추가하고, 위 '한눈에 보기'의 쿠키 줄과 시행일도 바꿀 것 -->
+
+  <h2 id="contact">9. 개인정보 보호책임자와 문의처</h2>
+  <ul>
+    <li>개인정보 보호책임자: 시험판 운영자 (개인 개발자, GitHub <a href="https://github.com/JUNGJONGYUP" target="_blank" rel="noopener">JUNGJONGYUP</a>)</li>
+    <li>문의: GitHub 이슈 <a href="https://github.com/JUNGJONGYUP/test/issues" target="_blank" rel="noopener">github.com/JUNGJONGYUP/test/issues</a><br>
+      <span class="muted">이슈는 누구나 볼 수 있는 공개 게시판이에요. 이메일 주소 같은 개인정보는 적지 말아 주세요. 비공개로 이야기해야 하면 그렇게만 적어 주시면 방법을 안내해 드려요.</span></li>
+  </ul>
+  <!-- 운영자 메모: 공개용 연락 이메일을 정하면 위 '문의'에 추가 -->
+
+  <h2 id="remedy">10. 권익침해 구제 방법</h2>
+  <p>개인정보 침해로 상담이나 신고가 필요하면 아래 기관에 문의할 수 있어요.</p>
+  <ul>
+    <li>개인정보분쟁조정위원회: 1833-6972, <a href="https://www.kopico.go.kr" target="_blank" rel="noopener">www.kopico.go.kr</a></li>
+    <li>개인정보침해신고센터(한국인터넷진흥원): 국번 없이 118, <a href="https://privacy.kisa.or.kr" target="_blank" rel="noopener">privacy.kisa.or.kr</a></li>
+    <li>대검찰청: 국번 없이 1301, <a href="https://www.spo.go.kr" target="_blank" rel="noopener">www.spo.go.kr</a></li>
+    <li>경찰청: 국번 없이 182, <a href="https://ecrm.police.go.kr" target="_blank" rel="noopener">ecrm.police.go.kr</a></li>
+  </ul>
+
+  <h2 id="changes">11. 방침의 변경</h2>
+  <p>이 방침이 바뀌면 이 페이지에 시행일과 함께 바뀐 내용을 알려요. 이용자에게 불리하게 바뀌는 중요한 변경은 시행 7일 전에 미리 알릴게요.</p>
+  <p class="muted">시행일: 2026년 12월 17일</p>
+
+  <p style="margin-top:28px"><a class="back" href="./">← 시험판으로 돌아가기</a></p>
+</main>
+</body>
+</html>

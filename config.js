@@ -10,4 +10,10 @@ window.APP_CONFIG = {
     messagingSenderId: '169719012551',
     appId: '1:169719012551:web:d265a6b167c5ef4f8bb2e2',
   },
+  // 개발자 응원(후원) 링크: https 주소를 넣으면 설정 화면과 홈 아래에 버튼이 생겨요. 비워 두면 안 보여요.
+  // 예) toss: 'https://toss.me/토스아이디', kakaopay: 'https://qr.kakaopay.com/…'
+  support: {
+    toss: '',
+    kakaopay: '',
+  },
 };

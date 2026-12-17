@@ -4,6 +4,7 @@ import { esc, fmtAgo, fmtClock } from '../util.js';
 import { toast } from '../ui.js';
 import { go } from '../router.js';
 import { installState, isMobile, promptInstall } from '../install.js';
+import { supportLinks } from '../support.js';
 
 export default async function home(root) {
   const [sets, stats, settings, session] = await Promise.all([
@@ -60,6 +61,7 @@ export default async function home(root) {
         <span class="btn btn-sm">복습 ›</span>
       </a>` : ''}
     ${sets.length ? `<div class="section-title">문제집 ${sets.length}개</div>${sets.map((s) => card(s, bySet.get(s.id))).join('')}` : emptyState()}
+    ${footer()}
   `;
   root.querySelector('[data-act="sample"]')?.addEventListener('click', loadSample);
   root.querySelector('[data-act="install"]')?.addEventListener('click', () => promptInstall());
@@ -86,6 +88,17 @@ function card(s, a = { solved: 0, attempts: 0, correct: 0, wrong: 0 }) {
         ${s.lastStudiedAt ? `<span>${fmtAgo(s.lastStudiedAt)}</span>` : ''}
       </div>
     </a>`;
+}
+
+/** 맨 아래 작은 줄: 개발자 응원 링크(config.js에 넣었을 때만) · 개인정보처리방침 */
+function footer() {
+  const parts = [];
+  const support = supportLinks();
+  if (support.length) {
+    parts.push(`☕ 개발자 응원하기: ${support.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.short)}</a>`).join(' · ')}`);
+  }
+  parts.push('<a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a>');
+  return `<p class="tiny muted" style="text-align:center;margin:28px 0 4px">${parts.join('<span aria-hidden="true">&nbsp;&nbsp;|&nbsp;&nbsp;</span>')}</p>`;
 }
 
 function emptyState() {

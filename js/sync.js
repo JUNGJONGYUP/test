@@ -100,9 +100,10 @@ async function onLogin(u) {
 // ---------- 실행 관리 ----------
 let running = null;
 let queued = null; // 'push' | 'full'
+let deleting = false; // 계정을 지우는 동안은 동기화를 멈춤
 
 function request(kind) {
-  if (!fb || !user) return Promise.resolve(false);
+  if (!fb || !user || deleting) return Promise.resolve(false);
   if (running) {
     queued = queued === 'full' || kind === 'full' ? 'full' : 'push';
     return running;
@@ -326,6 +327,56 @@ export async function signOutUser() {
   await fb.A.signOut(fb.auth);
 }
 
+// ---------- 계정 삭제 ----------
+/**
+ * 비밀번호로 본인 확인 → 서버의 내 동기화 데이터(문제집·문제·그림·기록·설정) 삭제 → 계정 삭제.
+ * 이 기기의 문제집 데이터는 그대로 두고, 이 기기의 동기화 기록(보낼 목록·마지막 동기화)만 비움.
+ */
+export async function deleteAccount(password) {
+  const { A, F, fs, auth } = await ready();
+  const u = auth.currentUser;
+  if (!u) throw new Error('먼저 로그인해 주세요.');
+  if (deleting) throw new Error('이미 계정을 지우는 중이에요.');
+  deleting = true;
+  queued = null;
+  let wiped = false; // 서버 데이터를 지우기 시작했는지
+  let settingsGone = false;
+  try {
+    while (running) await running; // 돌고 있던 동기화가 끝난 뒤에 지움
+    const cred = A.EmailAuthProvider.credential(u.email, password);
+    await A.reauthenticateWithCredential(u, cred); // 비밀번호가 틀리면 여기서 멈추고 아무것도 안 지움
+    const base = `users/${u.uid}`;
+    wiped = true;
+    for (const coll of ['sets', 'problems', 'figures', 'stats']) {
+      const size = coll === 'figures' ? 40 : 300; // 그림 문서는 커서 조금씩
+      for (let i = 0; i < 100000; i++) {
+        const snap = await F.getDocs(F.query(F.collection(fs, `${base}/${coll}`), F.limit(size)));
+        if (snap.empty) break;
+        const b = F.writeBatch(fs);
+        snap.docs.forEach((d) => b.delete(d.ref));
+        await b.commit();
+        if (snap.size < size) break;
+      }
+    }
+    await F.deleteDoc(F.doc(fs, `${base}/meta/settings`));
+    settingsGone = true;
+    await A.reauthenticateWithCredential(u, cred); // 데이터가 많아 오래 걸렸어도 '방금 로그인한 상태'로 계정 삭제
+    await A.deleteUser(u);
+  } catch (e) {
+    // 계정이 남았는데 서버 데이터만 일부 지워졌으면, 다음 동기화 때 이 기기의 데이터로 서버를 되살림
+    if (wiped) await db.enqueueAll({ includeSettings: settingsGone }).catch(() => {});
+    const code = String(e?.code || '');
+    if (/^auth\/(wrong-password|invalid-credential|invalid-login-credentials)$/.test(code)) throw new Error('비밀번호가 맞지 않아요.');
+    throw new Error(describe(e));
+  } finally {
+    deleting = false;
+  }
+  user = null;
+  await db.outboxDrop(await db.outboxKeys());
+  await Promise.all(['sync.uid', 'sync.since', 'sync.last'].map((k) => db.kvDel(k)));
+  setStatus('signed-out', { lastSync: 0, lastPullAt: 0, error: '', pending: 0 });
+}
+
 const MESSAGES = {
   'auth/invalid-email': '이메일 형식이 올바르지 않아요.',
   'auth/missing-email': '이메일을 입력해 주세요.',
@@ -337,6 +388,9 @@ const MESSAGES = {
   'auth/wrong-password': '비밀번호가 맞지 않아요.',
   'auth/user-not-found': '가입되지 않은 이메일이에요. [계정 만들기]를 눌러 주세요.',
   'auth/too-many-requests': '시도가 너무 많아요. 잠시 후 다시 해 주세요.',
+  'auth/requires-recent-login': '보안을 위해 로그아웃했다가 다시 로그인한 뒤에 해 주세요.',
+  'auth/user-token-expired': '로그인이 풀렸어요. 다시 로그인해 주세요.',
+  'auth/user-mismatch': '지금 로그인한 계정의 비밀번호를 넣어 주세요.',
   'auth/network-request-failed': '인터넷 연결을 확인해 주세요.',
   'auth/operation-not-allowed': 'Firebase 콘솔 → Authentication → 로그인 방법에서 "이메일/비밀번호"를 사용 설정해 주세요.',
   'auth/configuration-not-found': 'Firebase 콘솔에서 Authentication을 [시작하기]로 켜고, "이메일/비밀번호" 로그인을 사용 설정해 주세요.',

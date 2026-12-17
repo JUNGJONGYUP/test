@@ -6,9 +6,11 @@ import { toast, confirmDialog, openModal } from '../ui.js';
 import { listModels, pickModel, pickDefaultModel, PREFERRED_FALLBACKS, explainError } from '../gemini.js';
 import { listClaudeModels, CLAUDE_MODELS, CLAUDE_DEFAULT_MODEL } from '../claude.js';
 import { installState, promptInstall } from '../install.js';
+import { supportLinks } from '../support.js';
 
 export default async function settingsView(root) {
   let s = await db.getSettings();
+  const support = supportLinks();
 
   root.innerHTML = `
     <div class="page-head"><h1>설정</h1></div>
@@ -92,6 +94,13 @@ export default async function settingsView(root) {
       <button type="button" class="btn btn-danger btn-sm" data-act="wipe">이 기기의 데이터 모두 지우기</button>
     </div>
 
+    ${support.length ? `
+    <div class="section-title">☕ 개발자 응원하기</div>
+    <div class="card small">
+      <p>시험판이 공부에 도움이 됐다면 커피 한 잔 값으로 응원해 주세요. 응원하지 않아도 모든 기능을 똑같이 쓸 수 있어요.</p>
+      <div class="row">${support.map((l) => `<a class="btn btn-sm" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join('')}</div>
+    </div>` : ''}
+
     <div class="section-title">앱</div>
     <div class="card small">
       <p><b>시험판</b> — 개인용 문제집 풀이 앱</p>
@@ -102,6 +111,7 @@ export default async function settingsView(root) {
         ${installState() === 'installed' ? '' : '<button type="button" class="btn btn-primary btn-sm" data-act="install">📲 앱으로 설치</button>'}
         <button type="button" class="btn btn-sm" data-act="update">최신 버전으로 새로고침</button>
       </div>
+      <p class="muted" style="margin-top:10px"><a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a></p>
     </div>`;
 
   $('#wrongRule', root).value = String(s.wrongRule);
@@ -208,6 +218,7 @@ export default async function settingsView(root) {
           <button type="button" class="btn btn-ghost btn-sm" data-act="reset-pw">비밀번호 재설정 메일</button>
         </div>
         <p class="small muted" style="margin-top:8px">처음이면 [계정 만들기]를 누르세요. 다른 기기에서는 같은 이메일로 로그인만 하면 돼요.</p>
+        <p class="small muted">계정을 만들면 <a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a>(이메일과 동기화 데이터를 Firebase 서버에 저장)에 동의하는 것으로 봐요.</p>
         <button type="button" class="btn btn-sm" data-act="check-fb">콘솔 설정 점검</button>
         <div id="fbCheck" class="small stack" style="margin-top:8px"></div>
         <hr>
@@ -226,13 +237,16 @@ export default async function settingsView(root) {
         <button type="button" class="btn btn-sm btn-ghost" data-act="check-fb">연결 점검</button>
       </div>
       <div id="fbCheck" class="small stack" style="margin-top:8px"></div>
-      <label class="check"><input type="checkbox" id="syncKey" ${s.syncKey ? 'checked' : ''}><span>API 키(Gemini·Claude)도 동기화 <span class="small muted">(내 Firebase에 저장돼서 다른 기기에서 키를 다시 안 넣어도 돼요)</span></span></label>
+      <label class="check"><input type="checkbox" id="syncKey" ${s.syncKey ? 'checked' : ''}><span>API 키(Gemini·Claude)도 동기화 <span class="small muted">(동기화 서버(Firebase)에 같이 저장돼서 다른 기기에서 키를 다시 안 넣어도 돼요)</span></span></label>
       <details style="margin-top:6px"><summary class="small">보안 규칙 · 내 사용자 ID</summary>
         <pre class="code">${esc(sync.RULES)}</pre>
         <div class="small">사용자 ID: <code>${esc(st.user.uid)}</code></div>
       </details>
       <hr>
-      <button type="button" class="btn btn-ghost btn-sm" data-act="change-fb">Firebase 설정 바꾸기·끄기</button>`;
+      <div class="row">
+        <button type="button" class="btn btn-ghost btn-sm" data-act="change-fb">Firebase 설정 바꾸기·끄기</button>
+        <button type="button" class="btn btn-danger btn-sm" data-act="delete-account">계정 삭제</button>
+      </div>`;
   }
   await renderSync();
   const onSyncStatus = () => { if (!syncCard.contains(document.activeElement) || document.activeElement === document.body) renderSync(); };
@@ -325,6 +339,8 @@ export default async function settingsView(root) {
       if (await confirmDialog('로그아웃할까요? 이 기기의 데이터는 그대로 남고, 다시 로그인하면 이어서 동기화돼요.', { ok: '로그아웃' })) {
         await sync.signOutUser();
       }
+    } else if (act === 'delete-account') {
+      deleteAccountFlow();
     } else if (act === 'sync-now') {
       b.disabled = true;
       const ok = await sync.syncNow();
@@ -372,6 +388,50 @@ export default async function settingsView(root) {
       location.reload();
     }
   });
+
+  async function deleteAccountFlow() {
+    const st = sync.getState();
+    if (!st.user) return;
+    const ok = await confirmDialog(
+      `${st.user.email} 계정을 지울까요?\n\n`
+      + '• 동기화 서버(Firebase)에 저장된 문제집·풀이 기록·필기·설정과 계정이 지워지고, 되돌릴 수 없어요.\n'
+      + '• 이 기기에 있는 문제집과 기록은 그대로 남아요. 다른 기기에 있는 것도 그 기기에 남아요.\n'
+      + '• 다른 기기에도 이 계정으로 로그인해 두었다면, 그 기기에서 먼저 로그아웃해 주세요.',
+      { title: '계정 삭제', ok: '계속', danger: true },
+    );
+    if (!ok) return;
+    const pw = await openModal({
+      title: '비밀번호 확인',
+      body: '<input type="password" class="prompt-input" autocomplete="current-password" aria-label="비밀번호"><div class="small muted" style="margin-top:6px">본인 확인을 위해 이 계정의 비밀번호를 넣어 주세요.</div>',
+      actions: [
+        { label: '취소', value: null },
+        { label: '계정 삭제', danger: true, value: (b) => b.querySelector('.prompt-input').value },
+      ],
+      onMount: (b, close) => {
+        const input = b.querySelector('.prompt-input');
+        input.focus();
+        input.addEventListener('keydown', (e) => { if (e.key === 'Enter') close(input.value); });
+      },
+    });
+    if (pw === null || pw === undefined) return;
+    if (!pw) { toast('비밀번호를 넣어 주세요', 'err'); return; }
+    let closeBusy = null;
+    openModal({
+      body: '<p>계정을 지우는 중이에요… 끝날 때까지 이 창을 닫지 말아 주세요.</p>',
+      actions: [],
+      dismissible: false,
+      onMount: (_, close) => { closeBusy = close; },
+    });
+    try {
+      await sync.deleteAccount(pw);
+      toast('계정을 지웠어요. 이 기기의 문제집은 그대로 있어요', 'ok', 4500);
+    } catch (err) {
+      toast(err.message, 'err', 5000);
+    } finally {
+      closeBusy?.(null);
+    }
+    renderSync();
+  }
 
   async function changeFirebase() {
     const cur = await sync.currentConfig();
