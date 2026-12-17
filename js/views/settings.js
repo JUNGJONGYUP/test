@@ -34,7 +34,7 @@ export default async function settingsView(root) {
       <div class="notice info small" style="margin:8px 0 0">무료 등급에서는 보낸 내용이 Google 서비스 개선에 쓰일 수 있어요. 개인정보가 담긴 파일은 올리지 마세요. 모델별 하루 사용 한도는 <a href="https://aistudio.google.com/" target="_blank" rel="noopener">AI Studio</a>에서 볼 수 있어요.</div>
     </div>
 
-    <div class="section-title" id="ask-section">AI에게 질문 · 서술형 AI 채점</div>
+    <div class="section-title" id="ask-section">AI에게 질문 · Claude 키</div>
     <div class="card">
       <div class="field">
         <label for="askProvider">질문에 쓸 AI</label>
@@ -44,21 +44,22 @@ export default async function settingsView(root) {
         </select>
         <div class="hint">풀이 화면에서 채점한 뒤 해설 아래 <b>🤖 AI에게 질문</b>을 누르면, 문제·정답·해설을 같이 보내서 물어볼 수 있어요. 서술형의 <b>🤖 AI에게 채점 받기</b>도 여기서 고른 AI가 해요.</div>
       </div>
-      <div id="claudeBox" class="${s.askProvider === 'claude' ? '' : 'hidden'}">
+      <div id="claudeBox">
+        <hr>
         <div class="field">
           <label for="ckey">Claude API 키</label>
           <div class="row nowrap">
             <input type="password" id="ckey" value="${esc(s.claudeKey)}" placeholder="sk-ant-…" autocomplete="off" spellcheck="false">
             <button type="button" class="btn" data-act="toggle-ckey" style="flex:none;white-space:nowrap">보기</button>
           </div>
-          <div class="hint"><a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Claude Console → API Keys</a>에서 키를 만들어 붙여넣어요. Claude Pro 같은 월 구독과는 따로, Console의 <a href="https://platform.claude.com/settings/billing" target="_blank" rel="noopener">결제(Billing)</a>에 크레딧을 넣어 두면 쓴 만큼 빠져나가요.</div>
+          <div class="hint"><a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Claude Console → API Keys</a>에서 키를 만들어 붙여넣어요. Claude Pro 같은 월 구독과는 따로, Console의 <a href="https://platform.claude.com/settings/billing" target="_blank" rel="noopener">결제(Billing)</a>에 크레딧을 넣어 두면 쓴 만큼 빠져나가요. 위에서 Claude를 고를 때, 그리고 사진·파일 읽기에서 <b>읽을 AI</b>를 Claude로 고를 때 이 키를 써요.</div>
         </div>
         <button type="button" class="btn btn-primary" data-act="save-ckey">저장하고 연결 확인</button>
         <div id="ckeyStatus" class="small" style="margin-top:8px"></div>
         <div class="field" style="margin-top:12px">
           <label for="claudeModel">Claude 모델</label>
           <select id="claudeModel"></select>
-          <div class="hint">Opus가 가장 정확하고, Sonnet·Haiku로 갈수록 값이 싸고 빨라요.</div>
+          <div class="hint">Opus가 가장 정확하고, Sonnet·Haiku로 갈수록 값이 싸고 빨라요. 질문·채점·사진 읽기에 같이 써요.</div>
         </div>
       </div>
     </div>
@@ -270,10 +271,8 @@ export default async function settingsView(root) {
     else if (id === 'showExplain') s = await db.updateSettings({ showExplainOnCorrect: e.target.checked });
     else if (id === 'showTimer') s = await db.updateSettings({ showTimer: e.target.checked });
     else if (id === 'shuffleChoices') s = await db.updateSettings({ shuffleChoices: e.target.checked });
-    else if (id === 'askProvider') {
-      s = await db.updateSettings({ askProvider: e.target.value });
-      $('#claudeBox', root).classList.toggle('hidden', e.target.value !== 'claude');
-    } else if (id === 'claudeModel') s = await db.updateSettings({ claudeModel: e.target.value });
+    else if (id === 'askProvider') s = await db.updateSettings({ askProvider: e.target.value });
+    else if (id === 'claudeModel') s = await db.updateSettings({ claudeModel: e.target.value });
     else if (id === 'syncKey') {
       s = await db.updateSettings({ syncKey: e.target.checked });
       toast(e.target.checked ? 'API 키도 동기화할게요' : 'API 키는 이 기기에만 둘게요');
