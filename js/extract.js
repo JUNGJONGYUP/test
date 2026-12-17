@@ -1,8 +1,9 @@
-// 문제집 파일 → AI(Gemini)로 문제·정답·해설·그림 추출
+// 문제집 파일 → AI(Gemini 또는 Claude)로 문제·정답·해설·그림 추출
 import { openPdf, renderPage, pageTextItems, itemsToText } from './pdfutil.js';
 import { generateJSON, GeminiError } from './gemini.js';
+import { askClaudeJSON, claudeImageSize } from './claude.js';
 import { findColumnSplit, cropColumn, enhancedCopy } from './layout.js';
-import { canvasToBlob, blobToBase64, uid, clampInt, decodeText, loadScript, normalizeImage, cropCanvas, normText } from './util.js';
+import { canvasToBlob, blobToBase64, uid, clampInt, decodeText, loadScript, normalizeImage, cropCanvas, normText, sleepAbortable } from './util.js';
 import { cleanProblem, normalizeAnswer } from './model.js';
 
 const MAMMOTH = 'https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js';
@@ -24,7 +25,13 @@ const KEY_RULES = `
 빠른 정답표, "정답 및 해설" 같은 부분의 각 문제 항목: section, number, answer, explanation (형식은 위와 같음).
 해설 부분에서 문제를 다시 인용하더라도 problems에 중복해서 넣지 말고 answerKey에만 넣는다.`;
 
-const PAGE_SYSTEM = `너는 시험 문제집을 앱에서 풀 수 있게 디지털화하는 도우미다.
+// 그림 영역 좌표: Gemini는 0~1000 정규화 좌표에 익숙하고, Claude는 픽셀 좌표가 더 정확함
+const FIG_BOX = {
+  gemini: 'box([ymin, xmin, ymax, xmax], 그 이미지 기준 0~1000 정규화 좌표)',
+  claude: 'box([x0, y0, x1, y1] — 그 이미지의 픽셀 좌표. 왼쪽 위가 (0, 0)이고, 이미지마다 가로×세로 크기(px)를 이미지 앞 줄에 적어 둠)',
+};
+
+const pageSystem = (provider) => `너는 시험 문제집을 앱에서 풀 수 있게 디지털화하는 도우미다.
 입력은 문제집의 연속된 페이지 이미지(#1, #2, …)이고, 페이지에 따라 그 페이지의 'PDF 글자 정보'가 참고용으로 함께 온다.
 지정된 JSON 형식으로만 답한다.
 
@@ -32,7 +39,7 @@ const PAGE_SYSTEM = `너는 시험 문제집을 앱에서 풀 수 있게 디지�
 ${COMMON_FIELDS}
 - choices 보충: 선택지가 그림이라 글자가 없으면 "그림 ①"처럼 적고, 선택지 그림 전체를 figures로 지정한다.
 - img: 문제가 시작되는 이미지 번호(#).
-- figures: 문제를 푸는 데 필요한 그림·그래프·도표·사진·복잡한 표의 영역 목록. 각 항목은 img(이미지 번호)와 box([ymin, xmin, ymax, xmax], 그 이미지 기준 0~1000 정규화 좌표). 문제 글과 선택지 글은 빼고 그림 부분만 넉넉히 감싼다. 글자로 옮길 수 있는 간단한 표는 figures 대신 question에 마크다운 표로 쓴다. 없으면 [].
+- figures: 문제를 푸는 데 필요한 그림·그래프·도표·사진·복잡한 표의 영역 목록. 각 항목은 img(이미지 번호)와 ${FIG_BOX[provider] || FIG_BOX.gemini}. 문제 글과 선택지 글은 빼고 그림 부분만 넉넉히 감싼다. 글자로 옮길 수 있는 간단한 표는 figures 대신 question에 마크다운 표로 쓴다. 없으면 [].
 ${KEY_RULES}
 
 ## 규칙
@@ -60,7 +67,7 @@ ${KEY_RULES}
 - 대상 텍스트 맨 앞에 번호 없이 이어지는 내용(이전 문제의 연속)은 무시한다.
 - 문제가 없으면 빈 배열. 없는 내용은 지어내지 않는다.`;
 
-function problemSchema(mode) {
+function problemSchema(mode, provider) {
   const props = {
     number: { type: 'string' },
     section: { type: 'string' },
@@ -80,7 +87,11 @@ function problemSchema(mode) {
         type: 'object',
         properties: {
           img: { type: 'integer' },
-          box: { type: 'array', items: { type: 'integer' }, description: '[ymin, xmin, ymax, xmax], 0~1000' },
+          box: {
+            type: 'array',
+            items: { type: 'integer' },
+            description: provider === 'claude' ? '[x0, y0, x1, y1], 그 이미지의 픽셀 좌표' : '[ymin, xmin, ymax, xmax], 0~1000',
+          },
         },
         required: ['img', 'box'],
       },
@@ -102,14 +113,29 @@ const KEY_SCHEMA = {
   required: ['section', 'number', 'answer', 'explanation'],
 };
 
-const schemaFor = (mode) => ({
-  type: 'object',
-  properties: {
-    problems: { type: 'array', items: problemSchema(mode) },
-    answerKey: { type: 'array', items: KEY_SCHEMA },
-  },
-  required: ['problems', 'answerKey'],
-});
+const schemaFor = (mode, provider) => {
+  const schema = {
+    type: 'object',
+    properties: {
+      problems: { type: 'array', items: problemSchema(mode, provider) },
+      answerKey: { type: 'array', items: KEY_SCHEMA },
+    },
+    required: ['problems', 'answerKey'],
+  };
+  return provider === 'claude' ? closed(schema) : schema;
+};
+
+/** Claude의 정해진 모양(JSON 스키마) 답변은 모든 object에 additionalProperties: false가 필요 */
+function closed(s) {
+  if (Array.isArray(s)) return s.map(closed);
+  if (!s || typeof s !== 'object') return s;
+  const o = {};
+  for (const [k, v] of Object.entries(s)) {
+    o[k] = k === 'properties' ? Object.fromEntries(Object.entries(v).map(([name, sub]) => [name, closed(sub)])) : closed(v);
+  }
+  if (o.type === 'object') o.additionalProperties = false;
+  return o;
+}
 
 // ---------------------------------------------------------------- 파일 준비
 /** 선택한 파일(들)을 읽어서 추출 준비 */
@@ -206,12 +232,12 @@ function htmlToText(html) {
 // ---------------------------------------------------------------- 실행
 /**
  * 추출 실행. 중간에 멈추거나 한도에 걸려도 그때까지의 결과를 돌려줌(result.fatal에 오류)
- * opts: { source, setId, fileIds(쪽 → 파일 id), range:[from,to], chunkSize, sendText, key, model, fallbackModel, autoFallback, signal, onLog, onProgress }
+ * opts: { source, setId, fileIds(쪽 → 파일 id), range:[from,to], chunkSize, sendText, provider('gemini'|'claude'), key, model, fallbackModel, autoFallback, signal, onLog, onProgress }
  */
 export async function runExtraction(opts) {
   const ctx = {
     ...opts,
-    result: { problems: [], figures: [], answerKey: [], done: [], failed: [], notes: [], usage: { in: 0, out: 0 }, fatal: null, model: opts.model },
+    result: { problems: [], figures: [], answerKey: [], done: [], failed: [], notes: [], usage: { in: 0, out: 0 }, fatal: null, model: opts.model, provider: opts.provider || 'gemini' },
   };
   try {
     if (opts.source.kind === 'text') await runText(ctx);
@@ -228,6 +254,7 @@ export async function runExtraction(opts) {
 function log(ctx, msg, level = '') { ctx.onLog?.(msg, level); }
 
 async function askAI(ctx, system, parts, schema, { hiRes = false } = {}) {
+  if (ctx.provider === 'claude') return askClaudeParts(ctx, system, parts, schema);
   for (;;) {
     try {
       const r = await generateJSON({
@@ -248,8 +275,44 @@ async function askAI(ctx, system, parts, schema, { hiRes = false } = {}) {
   }
 }
 
-const SPLITTABLE = new Set(['truncated', 'recitation', 'parse', 'timeout', 'blocked', 'empty']);
-const FATAL = new Set(['aborted', 'quota-day', 'auth', 'notfound', 'bad-request']);
+const CLAUDE_WAIT = new Set(['rate', 'server', 'network']);
+
+/** Claude로 보내기: Gemini 모양의 조각({text} / {inlineData})을 Claude 내용 블록으로 바꿔서 */
+async function askClaudeParts(ctx, system, parts, schema) {
+  const content = parts.map((p) => (p.inlineData
+    ? { type: 'image', source: { type: 'base64', media_type: p.inlineData.mimeType, data: p.inlineData.data } }
+    : { type: 'text', text: p.text }));
+  const addUsage = (u = {}) => {
+    ctx.result.usage.in += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
+    ctx.result.usage.out += u.output_tokens || 0;
+  };
+  for (let attempt = 0; ; attempt++) {
+    if (ctx.signal?.aborted) throw new GeminiError('aborted', '중지했어요.');
+    try {
+      // 글자를 옮기는 일이라 깊게 생각할 필요는 적음(effort low) → 빠르고 비용도 덜 듦
+      const r = await askClaudeJSON({
+        apiKey: ctx.key, model: ctx.model, system, content, schema,
+        effort: 'low', maxTokens: 20000, signal: ctx.signal, retries: 1,
+      });
+      addUsage(r.usage);
+      return r.json;
+    } catch (e) {
+      addUsage(e.usage); // 잘리거나 거절된 응답도 요금은 나감
+      if (e.kind === 'aborted' || ctx.signal?.aborted) throw new GeminiError('aborted', '중지했어요.');
+      if (CLAUDE_WAIT.has(e.kind) && attempt < 4) {
+        const wait = Math.min(60000, 10000 * 2 ** attempt);
+        log(ctx, `⏳ ${e.kind === 'rate' ? '요청 한도' : '일시 오류'} — ${Math.round(wait / 1000)}초 기다렸다 다시 시도`, 'warn');
+        try { await sleepAbortable(wait, ctx.signal); } catch { throw new GeminiError('aborted', '중지했어요.'); }
+        continue;
+      }
+      throw e;
+    }
+  }
+}
+
+const SPLITTABLE = new Set(['truncated', 'recitation', 'parse', 'timeout', 'blocked', 'empty', 'refusal']);
+// 계속해도 소용없는 오류: 멈추고 읽은 데까지 저장 → 나중에 [이어서 읽기]
+const FATAL = new Set(['aborted', 'quota-day', 'auth', 'notfound', 'bad-request', 'billing', 'rate', 'network']);
 
 // ---------- PDF·사진 ----------
 async function runPages(ctx) {
@@ -290,9 +353,10 @@ async function pageGroup(ctx, a, b) {
   const targetCount = imgs.length;
   if (look) imgs.push({ ...(await ctx.getPage(look)).parts[0], look: true }); // 다음 쪽은 첫 단만 참고용으로
 
+  const claude = ctx.provider === 'claude';
   const parts = [];
   imgs.forEach((im, i) => {
-    parts.push({ text: `▶ 이미지 #${i + 1} — 원본 ${im.page}쪽${im.side ? ` ${im.side}` : ''}${im.look ? ' [참고용: 여기서 새로 시작하는 문제·정답은 넣지 말 것]' : ''}` });
+    parts.push({ text: `▶ 이미지 #${i + 1} — 원본 ${im.page}쪽${im.side ? ` ${im.side}` : ''}${claude ? ` (${im.w}×${im.h}px)` : ''}${im.look ? ' [참고용: 여기서 새로 시작하는 문제·정답은 넣지 말 것]' : ''}` });
     parts.push({ inlineData: { mimeType: 'image/jpeg', data: im.b64 } });
     if (ctx.sendText && im.text && im.text.length > 20) {
       parts.push({ text: `[이미지 #${i + 1}의 PDF 글자 정보 — 글자 확인용 참고, 줄 순서는 뒤섞였을 수 있음]\n${im.text.slice(0, 6000)}` });
@@ -303,7 +367,7 @@ async function pageGroup(ctx, a, b) {
   const label = `${a}${a === b ? '' : `–${b}`}쪽`;
   let json;
   try {
-    json = await askAI(ctx, PAGE_SYSTEM, parts, schemaFor('page'), { hiRes: true });
+    json = await askAI(ctx, pageSystem(ctx.provider), parts, schemaFor('page', ctx.provider), { hiRes: true });
   } catch (e) {
     if (FATAL.has(e.kind)) throw e;
     if (SPLITTABLE.has(e.kind) && b > a) {
@@ -331,7 +395,7 @@ async function pageGroup(ctx, a, b) {
     p.fileId = ctx.fileIds?.(p.page) || null;
     for (const f of Array.isArray(raw.figures) ? raw.figures : []) {
       const im = imgs[clampInt(f?.img, 1, imgs.length, img) - 1];
-      const fig = cropBox(im, f?.box);
+      const fig = cropBox(im, claude ? pixelBox(im, f?.box) : f?.box);
       if (!fig) continue;
       fig.setId = ctx.setId;
       fig.fileId = ctx.fileIds?.(im.page) || null;
@@ -346,6 +410,16 @@ async function pageGroup(ctx, a, b) {
   ctx.result.answerKey.push(...keys);
   ctx.result.done.push(`${a}-${b}`);
   log(ctx, `✓ ${label}: 문제 ${count}개${figCount ? ` · 그림 ${figCount}개` : ''}${keys.length ? ` · 정답/해설 ${keys.length}개` : ''}`);
+}
+
+/** Claude가 준 픽셀 좌표 [x0, y0, x1, y1](보낸 이미지 기준) → 0~1000 [ymin, xmin, ymax, xmax] */
+function pixelBox(im, box) {
+  if (!im?.w || !im?.h || !Array.isArray(box) || box.length !== 4) return null;
+  const [x0, y0, x1, y1] = box.map(Number);
+  if (![x0, y0, x1, y1].every(Number.isFinite)) return null;
+  const nx = (x) => (Math.min(im.w, Math.max(0, x)) / im.w) * 1000;
+  const ny = (y) => (Math.min(im.h, Math.max(0, y)) / im.h) * 1000;
+  return [ny(y0), nx(x0), ny(y1), nx(x1)];
 }
 
 /** 0~1000 좌표 상자로 페이지 이미지에서 그림 잘라내기 */
@@ -387,7 +461,7 @@ async function preparePage(ctx, p) {
     const [x0, x1] = ranges[k];
     const col = ranges.length > 1 ? cropColumn(canvas, x0, x1) : canvas;
     const forAi = scanned && ctx.enhance !== false ? enhancedCopy(col) : col;
-    const blob = await canvasToBlob(forAi, 'image/jpeg', 0.9);
+    const img = ctx.provider === 'claude' ? await claudeJpeg(forAi, ctx.model) : { b64: await jpegBase64(forAi), w: forAi.width, h: forAi.height };
     if (forAi !== col && col !== canvas) col.width = col.height = 0;
     parts.push({
       page: p,
@@ -395,11 +469,30 @@ async function preparePage(ctx, p) {
       canvas: forAi, // 스캔본은 배경이 하얗게 보정된 이미지에서 그림을 잘라냄
       xRange: [x0, x1],
       text: ctx.sendText && items.length ? itemsToText(items, x0, x1) : '',
-      b64: await blobToBase64(blob),
+      b64: img.b64,
+      w: img.w, // AI에게 보낸 이미지 크기 (Claude는 이 크기 기준 픽셀 좌표로 그림 위치를 알려 줌)
+      h: img.h,
     });
   }
   if (ranges.length > 1) canvas.width = canvas.height = 0;
   return { page: p, parts, scanned, split };
+}
+
+const jpegBase64 = async (canvas) => blobToBase64(await canvasToBlob(canvas, 'image/jpeg', 0.9));
+
+/** Claude가 실제로 보는 크기로 줄여서 보냄 → 서버에서 다시 줄이지 않으니 돌려받은 픽셀 좌표가 그대로 맞음 */
+async function claudeJpeg(canvas, model) {
+  const [w, h] = claudeImageSize(canvas.width, canvas.height, model);
+  if (w === canvas.width && h === canvas.height) return { b64: await jpegBase64(canvas), w, h };
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(canvas, 0, 0, w, h);
+  const b64 = await jpegBase64(c);
+  c.width = c.height = 0;
+  return { b64, w, h };
 }
 
 function noteLayout(ctx, entry) {
@@ -472,7 +565,7 @@ async function textChunk(ctx, text, lookahead, label) {
   parts.push({ text: '추출 대상 텍스트에서 문제와 정답·해설을 JSON으로 추출하세요.' });
   let json;
   try {
-    json = await askAI(ctx, TEXT_SYSTEM, parts, schemaFor('text'));
+    json = await askAI(ctx, TEXT_SYSTEM, parts, schemaFor('text', ctx.provider));
   } catch (e) {
     if (FATAL.has(e.kind)) throw e;
     if (SPLITTABLE.has(e.kind) && text.length > 1500) {

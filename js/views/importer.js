@@ -1,10 +1,11 @@
-// 문제집 추가: 붙여넣어 바로 등록(AI 없이) · 파일 선택 → 옵션 → AI 읽기 → 결과
+// 문제집 추가: 사진·파일 → 옵션 → AI(Gemini 또는 Claude) 읽기 → 결과 · 붙여넣어 바로 등록(AI 없이)
 import * as db from '../db.js';
 import { $, esc, uid, normText, debounce, copyText, downloadFile, plain, circled } from '../util.js';
 import { toast, confirmDialog, openModal } from '../ui.js';
 import { go, setLeaveGuard } from '../router.js';
 import { prepareSource, runExtraction, mergeAnswerKey, analyzeSource, toFigure } from '../extract.js';
 import { listModels, pickModel, pickDefaultModel, PREFERRED_FALLBACKS, explainError } from '../gemini.js';
+import { CLAUDE_DEFAULT_MODEL, claudeCost, claudeLabel } from '../claude.js';
 import { startSession } from '../session.js';
 import { cleanProblem, TYPES, answerLabel, snippet, issuesOf } from '../model.js';
 import { renderInto, breakSteps } from '../render.js';
@@ -23,12 +24,43 @@ export default async function importer(root, setId) {
   let source = null;
   let abort = null;
   let wakeLock = null;
+  let reader = null; // 이번에 읽을 AI: 'gemini' | 'claude'
+  let thumbUrls = [];
   const logs = [];
+
+  const hasKey = (p) => (p === 'claude' ? !!settings.claudeKey : !!settings.geminiKey);
+  const anyKey = hasKey('gemini') || hasKey('claude');
+  /** 지난번에 고른 AI → 'AI에게 질문'에서 고른 AI → 키가 있는 쪽 */
+  const pickReader = () => {
+    const pref = settings.readProvider || settings.askProvider || 'gemini';
+    if (hasKey(pref)) return pref;
+    const other = pref === 'claude' ? 'gemini' : 'claude';
+    return hasKey(other) ? other : pref;
+  };
+  const keyBadge = [hasKey('gemini') && 'Gemini', hasKey('claude') && 'Claude'].filter(Boolean).join(' · ');
+  const touch = matchMedia('(pointer: coarse)').matches;
+
+  const pickHtml = `
+    <div class="card" id="pick">
+      <div class="row nowrap"><h2 style="margin:0">📸 사진·파일을 AI가 읽어서 등록</h2><span class="spacer"></span>${keyBadge ? `<span class="badge badge-info">${keyBadge}</span>` : '<span class="badge">AI 키 필요</span>'}</div>
+      <p class="small muted" style="margin:8px 0 10px">문제집 사진이나 PDF를 넣으면, 설정에 넣은 AI 키로 앱이 직접 문제·정답·해설·그림을 읽어서 등록해요. 채팅 AI에 다녀오지 않아도 돼요.</p>
+      ${anyKey ? '' : '<div class="notice small" style="margin-bottom:10px">AI로 읽으려면 <a href="#/settings">설정</a>에서 <b>Gemini(무료)</b>나 <b>Claude</b> API 키를 넣어 주세요. 바로 등록 형식으로 쓴 텍스트·Word 파일과 JSON 백업은 키 없이도 돼요.</div>'}
+      <label class="dropzone" id="drop">
+        <input type="file" id="fileInput" accept=".pdf,.docx,.txt,.md,.json,image/*,application/pdf" multiple hidden>
+        <div class="big">📄</div>
+        <div><b>사진·파일 고르기</b>${touch ? '' : ' 또는 여기로 끌어다 놓기'}</div>
+        <div class="small muted">사진 여러 장을 한 번에 골라도 돼요 · PDF · Word(DOCX) · 텍스트 · JSON 백업<br>한글(HWP)은 PDF로 저장해서 올려 주세요</div>
+      </label>
+      ${touch ? `<button type="button" class="btn btn-block" data-act="camera" style="margin-top:10px">📷 카메라로 찍기</button>
+      <input type="file" id="camInput" accept="image/*" capture="environment" hidden>` : ''}
+      ${!setId ? '<div class="center" style="margin-top:10px"><button type="button" class="btn btn-ghost btn-sm" data-act="sample">예제 PDF로 AI 읽기 시험해 보기</button></div>' : ''}
+    </div>`;
 
   root.innerHTML = `
     <div class="page-head"><a class="back" href="${setId ? `#/set/${esc(setId)}` : '#/'}">‹ ${setId ? esc(target.title) : '문제집'}</a></div>
     <h1 style="margin-bottom:12px">${setId ? '문제 더하기' : '문제집 추가'}</h1>
     ${setId ? `<p class="small muted">‘${esc(target.title)}’에 문제를 더하거나, 정답·해설만 따로 넣어 문제지 번호로 연결할 수 있어요.</p>` : ''}
+    ${anyKey ? pickHtml : ''}
     <div class="card" id="direct">
       <div class="row nowrap"><h2 style="margin:0">✍️ 붙여넣어 바로 등록</h2><span class="spacer"></span><span class="badge badge-ok">AI 키 없이</span></div>
       <ol class="steps small" style="margin:10px 0">
@@ -48,17 +80,7 @@ export default async function importer(root, setId) {
         <button type="button" class="btn btn-primary" data-act="previewPaste" disabled>미리보기</button>
       </div>
     </div>
-    <div class="card" id="pick">
-      <h2>📄 파일로 추가</h2>
-      ${!settings.geminiKey ? '<div class="small muted" style="margin-bottom:8px">PDF·사진을 AI로 읽으려면 <a href="#/settings">설정</a>에서 Gemini API 키가 필요해요. (바로 등록 형식 파일·JSON 백업은 키 없이 돼요)</div>' : ''}
-      <label class="dropzone" id="drop">
-        <input type="file" id="fileInput" accept=".pdf,.docx,.txt,.md,.json,image/*,application/pdf" multiple hidden>
-        <div class="big">📄</div>
-        <div><b>파일 고르기</b> 또는 여기로 끌어다 놓기</div>
-        <div class="small muted">PDF·사진은 AI가 읽어요 · 바로 등록 형식으로 쓴 텍스트(.txt)·Word는 AI 없이 바로 등록돼요<br>JSON 백업 · 한글(HWP)은 PDF로 저장해서 올려 주세요</div>
-      </label>
-      ${!setId ? '<div class="center" style="margin-top:10px"><button type="button" class="btn btn-ghost btn-sm" data-act="sample">예제 PDF로 AI 읽기 시험해 보기</button></div>' : ''}
-    </div>
+    ${anyKey ? '' : pickHtml}
     <div class="card hidden" id="opts"></div>
     <div class="card hidden" id="run"></div>
     <div class="card hidden" id="done"></div>`;
@@ -122,7 +144,18 @@ export default async function importer(root, setId) {
   const input = $('#fileInput', root);
   const drop = $('#drop', root);
 
-  input.addEventListener('change', () => handleFiles([...input.files]));
+  input.addEventListener('change', () => {
+    const files = [...input.files];
+    input.value = ''; // 같은 파일을 다시 골라도 열리게
+    handleFiles(files);
+  });
+  const cam = $('#camInput', root);
+  root.querySelector('[data-act="camera"]')?.addEventListener('click', () => cam?.click());
+  cam?.addEventListener('change', () => {
+    const files = [...cam.files];
+    cam.value = '';
+    handleFiles(files);
+  });
   drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('drag'); });
   drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
   drop.addEventListener('drop', (e) => {
@@ -160,6 +193,7 @@ export default async function importer(root, setId) {
     optsEl.classList.remove('hidden');
     doneEl.classList.add('hidden');
     optsEl.innerHTML = '<div class="spinner"></div><p class="center small muted">파일을 여는 중…</p>';
+    optsEl.scrollIntoView({ behavior: 'smooth', block: 'start' }); // 붙여넣기 칸 아래에 있어도 바로 보이게
     try {
       source = await prepareSource(list);
     } catch (e) {
@@ -188,36 +222,62 @@ export default async function importer(root, setId) {
     }
   }
 
+  function revokeThumbs() {
+    thumbUrls.forEach((u) => URL.revokeObjectURL(u));
+    thumbUrls = [];
+  }
+
   function renderOptions(preset) {
     const isPages = source.kind === 'pdf' || source.kind === 'images';
+    const photos = source.kind === 'images';
     const pages = source.pageCount || 0;
-    const defTitle = target?.title || source.name.replace(/\.[^.]+$/, '');
+    const stem = source.name.replace(/\.[^.]+$/, '');
+    // 카메라·메신저가 붙인 이름(image, IMG_1234, KakaoTalk_2026… 등)이면 날짜로 이름 붙이기
+    const autoName = photos && /^(?:image|img|photo|pxl|dsc|dcim|scan|kakaotalk|screenshot|스크린샷|사진)?[\s_\-\d.()]*$/i.test(stem);
+    const now = new Date();
+    const defTitle = target?.title || (autoName ? `사진 문제집 ${now.getMonth() + 1}월 ${now.getDate()}일` : stem);
     const from = Math.min(pages, Math.max(1, preset.from || 1));
     const to = Math.min(pages, Math.max(from, preset.to || pages));
     const info = source.info;
     const careful = !!(info?.scanned || info?.twoColumn); // 스캔본·2단이면 한 쪽씩 꼼꼼하게
     const chunkDefault = careful ? 1 : Number(settings.chunkSize) || 4;
     source.chunkDefault = chunkDefault;
-    const infoText = info ? [info.scanned ? '스캔본(글자가 이미지)' : '', info.twoColumn ? '2단 편집' : ''].filter(Boolean).join(' · ') : '';
+    reader = reader && hasKey(reader) ? reader : pickReader();
+    const infoText = info ? [info.scanned ? (photos ? '사진(스캔)' : '스캔본(글자가 이미지)') : '', info.twoColumn ? '2단 편집' : ''].filter(Boolean).join(' · ') : '';
+    revokeThumbs();
+    if (photos) thumbUrls = source.files.map((f) => URL.createObjectURL(f));
     optsEl.innerHTML = `
-      <h2>${esc(source.name)}</h2>
-      <div class="small muted">${isPages ? `${pages}쪽` : `글자 ${source.length.toLocaleString()}자${source.images?.length ? ` · 그림 ${source.images.length}개` : ''}`}${source.resumeId ? ' · 이어서 읽기' : ''}</div>
+      <h2>${esc(photos && pages > 1 ? `사진 ${pages}장` : source.name)}</h2>
+      <div class="small muted">${isPages ? (photos ? '사진 한 장을 한 쪽으로, 순서대로 이어서 읽어요' : `${pages}쪽`) : `글자 ${source.length.toLocaleString()}자${source.images?.length ? ` · 그림 ${source.images.length}개` : ''}`}${source.resumeId ? ' · 이어서 읽기' : ''}</div>
+      ${photos ? `
+        <div class="thumbs" id="thumbs">
+          ${thumbUrls.map((u, i) => `<div class="thumb"><img src="${u}" alt="${i + 1}번째 사진"><span class="thumb-no">${i + 1}</span>${pages > 1 ? `<button type="button" class="thumb-x" data-rm="${i}" aria-label="${i + 1}번째 사진 빼기">✕</button>` : ''}</div>`).join('')}
+          <button type="button" class="thumb add" data-act="addPhotos" aria-label="사진 더 넣기">＋<span>사진 더</span></button>
+        </div>
+        <input type="file" id="moreInput" accept="image/*" multiple hidden>` : ''}
       ${infoText ? `<div class="notice info small" style="margin-top:10px">🔎 <b>${infoText}</b>으로 보여요. ${info.twoColumn ? '왼쪽·오른쪽 단을 나눠 크게 보내고, ' : ''}${info.scanned ? '글자를 선명하게 보정해서 ' : ''}한 쪽씩 꼼꼼하게 읽을게요.</div>` : ''}
       <hr>
-      ${!target ? `<div class="field"><label for="title">문제집 이름</label><input type="text" id="title" value="${esc(defTitle)}"></div>` : ''}
+      ${!target ? `<div class="field"><label for="title">문제집 이름</label><input type="text" id="title" value="${esc(source.titleDraft ?? defTitle)}"></div>` : ''}
       ${isPages && pages > 1 ? `
         <div class="grid-2">
           <div class="field"><label for="from">시작 쪽</label><input type="number" id="from" min="1" max="${pages}" value="${from}"></div>
           <div class="field"><label for="to">끝 쪽</label><input type="number" id="to" min="1" max="${pages}" value="${to}"></div>
         </div>
         <div class="small muted" style="margin:-4px 0 10px">정답·해설이 책 뒤쪽에 있으면 그 쪽까지 포함해 주세요. 문제 번호로 자동 연결해요.</div>` : ''}
+      <div class="field">
+        <label>읽을 AI</label>
+        <div class="chips" id="readerChips">
+          ${['gemini', 'claude'].map((p) => `<button type="button" class="chip" data-reader="${p}" ${hasKey(p) ? '' : 'disabled'}>${p === 'gemini' ? 'Gemini · 무료' : 'Claude · 유료'}${hasKey(p) ? '' : ' (키 없음)'}</button>`).join('')}
+        </div>
+        <div class="hint" id="readerHint"></div>
+      </div>
       <details style="margin:6px 0 12px">
         <summary class="small">고급 설정</summary>
         ${isPages ? `
           <div class="field" style="margin-top:10px">
             <label for="chunk">한 번에 보낼 쪽 수</label>
             <select id="chunk">${[1, 2, 3, 4, 5, 6, 8].map((n) => `<option value="${n}" ${n === chunkDefault ? 'selected' : ''}>${n}쪽</option>`).join('')}</select>
-            <div class="hint">적을수록 꼼꼼하게 읽지만 요청 횟수(무료 한도)가 늘어요. 응답이 잘리면 자동으로 나눠 다시 읽어요.</div>
+            <div class="hint">적을수록 꼼꼼하게 읽지만 요청 횟수가 늘어요. 응답이 잘리면 자동으로 나눠 다시 읽어요.</div>
           </div>
           <div class="field">
             <label for="columns">단 나누기</label>
@@ -229,43 +289,119 @@ export default async function importer(root, setId) {
           </div>
           <label class="check"><input type="checkbox" id="enhance" checked><span>스캔본 글자 선명하게 보정 <span class="small muted">(글자 선택이 안 되는 PDF·사진에만 적용)</span></span></label>` : ''}
         ${source.kind === 'pdf' ? `<label class="check"><input type="checkbox" id="sendText" ${settings.sendPdfText ? 'checked' : ''}><span>PDF에 든 글자 정보도 같이 보내기 <span class="small muted">(전자 PDF면 글자가 더 정확해져요)</span></span></label>` : ''}
-        <div class="small muted">AI 모델: <b>${esc(settings.model || '자동 선택')}</b> · <a href="#/settings">설정에서 변경</a></div>
+        <div class="small muted">AI 모델: <b id="modelName"></b> · <a href="#/settings">설정에서 변경</a></div>
       </details>
       <div class="small muted" id="estimate" style="margin-bottom:10px"></div>
-      <button type="button" class="btn btn-primary btn-block btn-big" id="startBtn" ${settings.geminiKey ? '' : 'disabled'}>AI로 문제 읽기 시작</button>
-      ${settings.geminiKey ? '' : '<div class="small center" style="margin-top:8px"><a href="#/settings">API 키 넣으러 가기 ›</a></div>'}
+      <button type="button" class="btn btn-primary btn-block btn-big" id="startBtn"></button>
+      <div class="small center hidden" id="needKey" style="margin-top:8px"><a href="#/settings">API 키 넣으러 가기 ›</a></div>
       ${source.kind === 'text' ? '<div class="center" style="margin-top:8px"><button type="button" class="btn btn-ghost btn-sm" data-act="asDirect">AI 없이 바로 등록 형식으로 읽어 보기</button></div>' : ''}`;
     optsEl.querySelector('[data-act="asDirect"]')?.addEventListener('click', () => {
       previewDirect(source.text, { name: source.name, fromFile: true, images: source.images });
     });
 
+    const usd = (c) => (c < 0.01 ? '0.01 미만' : c < 10 ? c.toFixed(2) : c.toFixed(1));
     const estimate = () => {
       const el = $('#estimate', optsEl);
       if (!el) return;
+      const claude = reader === 'claude';
+      const model = settings.claudeModel || CLAUDE_DEFAULT_MODEL;
       if (!isPages) {
         const n = Math.max(1, Math.ceil(source.length / 8000));
-        el.textContent = `AI 요청 약 ${n}번 · 예상 ${Math.max(1, Math.round(n * 0.7))}분 안팎`;
+        const cost = claude ? claudeCost(model, n * 1500 + source.length, source.length * 1.3) : null;
+        el.textContent = `AI 요청 약 ${n}번 · 예상 ${Math.max(1, Math.round(n * 0.7))}분 안팎${cost != null ? ` · Claude 사용료 약 $${usd(cost)} (실제와 다를 수 있어요)` : ''}`;
         return;
       }
-      const f = +($('#from', optsEl)?.value || 1);
-      const t = +($('#to', optsEl)?.value || pages);
+      const f = Math.max(1, +($('#from', optsEl)?.value || 1));
+      const t = Math.max(f, +($('#to', optsEl)?.value || pages));
       const c = +($('#chunk', optsEl)?.value || chunkDefault);
-      const n = Math.max(1, Math.ceil((t - f + 1) / c));
-      el.textContent = `AI 요청 약 ${n}번 · 예상 ${Math.max(1, Math.round(n * 0.75))}분 안팎 (무료 한도가 부족하면 저장해 두고 나중에 이어서 읽을 수 있어요)`;
+      const count = t - f + 1;
+      const n = Math.max(1, Math.ceil(count / c));
+      if (!claude) {
+        el.textContent = `AI 요청 약 ${n}번 · 예상 ${Math.max(1, Math.round(n * 0.75))}분 안팎 (무료 한도가 부족하면 저장해 두고 나중에 이어서 읽을 수 있어요)`;
+        return;
+      }
+      // 쪽마다 보내는 이미지(2단이면 두 장)·다음 쪽 참고용 이미지·받는 글자 수를 대충 잡은 값
+      const cols = $('#columns', optsEl)?.value || 'auto';
+      const split = cols === 'two' || (cols === 'auto' && !!info?.twoColumn);
+      const perPage = split ? 5400 : 4700;
+      const look = split ? 2700 : 4700;
+      const text = $('#sendText', optsEl)?.checked ? count * 1200 : 0;
+      const cost = claudeCost(model, n * (1500 + look) + count * perPage + text, count * 2500);
+      el.textContent = `AI 요청 약 ${n}번 · 예상 ${Math.max(1, Math.round(count * 0.8))}분 안팎${cost != null ? ` · Claude 사용료 약 $${usd(cost)} (실제와 다를 수 있어요)` : ''}`;
     };
-    optsEl.addEventListener('input', estimate);
-    estimate();
+
+    const refreshReader = () => {
+      const ok = hasKey(reader);
+      const claude = reader === 'claude';
+      const model = claude ? claudeLabel(settings.claudeModel || CLAUDE_DEFAULT_MODEL) : (settings.model || '자동 선택');
+      optsEl.querySelectorAll('[data-reader]').forEach((b) => b.classList.toggle('on', b.dataset.reader === reader));
+      $('#modelName', optsEl).textContent = model;
+      $('#readerHint', optsEl).innerHTML = !ok
+        ? '<a href="#/settings">설정</a>에서 Gemini(무료)나 Claude API 키를 넣으면 쓸 수 있어요.'
+        : claude
+          ? `${esc(model)} · 쓴 만큼 Claude Console 크레딧에서 빠져요`
+          : `무료 · ${esc(model)}${hasKey('claude') ? ' · 잘 안 읽히면 Claude로 바꿔서 읽어 보세요' : ''}`;
+      const btn = $('#startBtn', optsEl);
+      btn.textContent = `${claude ? 'Claude' : 'Gemini'}로 문제 읽기 시작`;
+      btn.disabled = !ok;
+      $('#needKey', optsEl).classList.toggle('hidden', ok);
+      estimate();
+    };
+    $('#readerChips', optsEl).addEventListener('click', (e) => {
+      const b = e.target.closest('[data-reader]');
+      if (!b || b.disabled || b.dataset.reader === reader) return;
+      reader = b.dataset.reader;
+      settings.readProvider = reader;
+      db.updateSettings({ readProvider: reader }).catch(() => {}); // 다음에도 같은 AI로
+      refreshReader();
+    });
+
+    // 사진: 더 넣기·빼기 (이름 칸에 쓴 글은 남겨 둠)
+    const keepDraft = () => {
+      const el = $('#title', optsEl);
+      if (el) source.titleDraft = el.value;
+    };
+    $('#thumbs', optsEl)?.addEventListener('click', (e) => {
+      const rm = e.target.closest('[data-rm]');
+      if (rm) {
+        keepDraft();
+        source.files.splice(+rm.dataset.rm, 1);
+        source.pageCount = source.files.length;
+        renderOptions({});
+      } else if (e.target.closest('[data-act="addPhotos"]')) {
+        $('#moreInput', optsEl).click();
+      }
+    });
+    $('#moreInput', optsEl)?.addEventListener('change', async (e) => {
+      const add = [...e.target.files].filter((f) => f.type.startsWith('image/'));
+      if (!add.length) return;
+      keepDraft();
+      source.files.push(...add);
+      source.pageCount = source.files.length;
+      source.info = await analyzeSource(source).catch(() => source.info);
+      renderOptions({});
+      toast(`사진 ${add.length}장을 더했어요`, 'ok');
+    });
+
+    optsEl.oninput = estimate;
+    refreshReader();
     $('#startBtn', optsEl).addEventListener('click', () => start(defTitle));
   }
 
   async function start(defTitle) {
     const s = await db.getSettings();
-    const key = s.geminiKey;
-    let model = s.model;
-    let fallbackModel = s.fallbackModel;
+    const provider = reader === 'claude' ? 'claude' : 'gemini';
+    const claude = provider === 'claude';
+    const key = claude ? s.claudeKey : s.geminiKey;
+    let model = claude ? (s.claudeModel || CLAUDE_DEFAULT_MODEL) : s.model;
+    let fallbackModel = claude ? '' : s.fallbackModel;
     const startBtn = $('#startBtn', optsEl);
+    if (!key) {
+      toast('설정에서 API 키를 먼저 넣어 주세요', 'err');
+      return;
+    }
     startBtn.disabled = true;
-    if (!model || !fallbackModel) {
+    if (!claude && (!model || !fallbackModel)) {
       try {
         const models = await listModels(key);
         await db.kvSet('models', models);
@@ -327,7 +463,7 @@ export default async function importer(root, setId) {
     directEl.classList.add('hidden');
     runEl.classList.remove('hidden');
     runEl.innerHTML = `
-      <h2>AI가 읽는 중…</h2>
+      <h2>${claude ? 'Claude' : 'Gemini'}가 읽는 중…</h2>
       <div class="progress" style="margin-top:10px"><i id="bar" style="width:2%"></i></div>
       <div class="row small" style="margin-top:6px"><span id="status">준비 중</span><span class="spacer"></span><span id="eta" class="muted"></span></div>
       <div class="log" id="log"></div>
@@ -369,10 +505,10 @@ export default async function importer(root, setId) {
     });
     try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { wakeLock = null; }
 
-    addLog(`모델: ${model} · ${isPages ? `${from}–${to}쪽` : '텍스트'} 읽기 시작`);
+    addLog(`모델: ${claude ? claudeLabel(model) : model} · ${isPages ? `${from}–${to}쪽` : '텍스트'} 읽기 시작`);
     const result = await runExtraction({
       source, setId: set.id, fileIds: fileIdOf, range: [from, to], chunkSize, sendText, columns, enhance,
-      key, model, fallbackModel, autoFallback: s.autoFallback, signal: abort.signal,
+      provider, key, model, fallbackModel, autoFallback: !claude && s.autoFallback, signal: abort.signal,
       onLog: addLog, onProgress,
     });
     try { await wakeLock?.release(); } catch { /* 무시 */ }
@@ -388,7 +524,7 @@ export default async function importer(root, setId) {
       return;
     }
     setLeaveGuard(null);
-    if (result.model && result.model !== s.model) await db.updateSettings({ model: result.model });
+    if (!claude && result.model && result.model !== s.model) await db.updateSettings({ model: result.model }); // 한도 때문에 바꾼 Gemini 모델 기억
     runEl.classList.add('hidden');
     showDone(set, result, summary);
   }
@@ -655,7 +791,12 @@ export default async function importer(root, setId) {
     doneEl.classList.remove('hidden');
     const fatal = result.fatal;
     const stopped = fatal?.kind === 'aborted';
+    const claude = result.provider === 'claude';
     const tokens = result.usage.in + result.usage.out;
+    const cost = claude ? claudeCost(result.model, result.usage.in, result.usage.out) : null;
+    const usage = claude
+      ? `입력 ${result.usage.in.toLocaleString()} · 출력 ${result.usage.out.toLocaleString()} 토큰${cost != null ? ` (약 $${cost < 0.01 ? '0.01 미만' : cost.toFixed(2)})` : ''} · ${claudeLabel(result.model)}`
+      : `약 ${tokens.toLocaleString()} 토큰 · ${result.model}`;
     const notesHtml = result.notes?.length
       ? `<div class="notice err small" style="margin-top:10px"><b>못 읽은 이유</b><br>${result.notes.slice(0, 8).map(esc).join('<br>')}${result.notes.length > 8 ? `<br>… 외 ${result.notes.length - 8}건` : ''}</div>`
       : '';
@@ -664,13 +805,16 @@ export default async function importer(root, setId) {
         <summary class="small">자세한 기록</summary>
         <div class="log">${logs.map((l) => `<div class="${l.level}">${esc(l.msg)}</div>`).join('')}</div>
       </details>`;
+    const paged = source?.kind === 'pdf' || source?.kind === 'images'; // 글 파일에는 쪽·스캔 이야기가 맞지 않음
     const tips = `
       <div class="notice info small" style="margin-top:10px">
         <b>잘 안 읽힐 때 해 볼 것</b><br>
-        · 고급 설정에서 <b>한 번에 보낼 쪽 수를 1쪽</b>으로, 2단 편집이면 <b>모든 쪽을 2단으로 나눠 읽기</b><br>
-        · 설정에서 <b>다른 AI 모델</b>로 바꿔 보기 (예: Gemini 4 계열이나 다른 Flash 모델)<br>
-        · 스캔 상태가 나쁘면 300dpi 이상으로 다시 스캔하거나, 휴대폰으로 한 쪽씩 반듯하게 찍은 사진으로 올리기<br>
-        · 그래도 안 되면 위의 <b>붙여넣어 바로 등록</b>: 채팅 AI(ChatGPT·Gemini·Claude)에 명령어와 파일을 주고, 받은 결과를 붙여넣기
+        ${paged ? '· 고급 설정에서 <b>한 번에 보낼 쪽 수를 1쪽</b>으로, 2단 편집이면 <b>모든 쪽을 2단으로 나눠 읽기</b><br>' : ''}
+        ${claude
+          ? (/opus|fable|mythos/.test(result.model || '') ? '' : '· 설정에서 <b>더 정확한 Claude 모델</b>(Opus)로 바꿔 보기<br>')
+          : `· 설정에서 <b>다른 AI 모델</b>로 바꿔 보기 (예: Gemini 4 계열이나 다른 Flash 모델)<br>${settings.claudeKey ? '· 읽을 AI를 <b>Claude</b>로 바꿔서 다시 읽어 보기<br>' : ''}`}
+        ${paged ? '· 스캔 상태가 나쁘면 300dpi 이상으로 다시 스캔하거나, 휴대폰으로 한 쪽씩 반듯하게 찍은 사진으로 올리기<br>' : ''}
+        · 그래도 안 되면 문제집 추가 화면의 <b>붙여넣어 바로 등록</b>: 채팅 AI(ChatGPT·Gemini·Claude)에 명령어와 파일을 주고, 받은 결과를 붙여넣기
       </div>`;
     if (!sum.saved) {
       doneEl.innerHTML = `
@@ -678,6 +822,7 @@ export default async function importer(root, setId) {
         ${fatal ? `<div class="notice err" style="margin-top:10px">${esc(explainError(fatal))}</div>` : ''}
         ${notesHtml}
         ${fatal ? '' : tips}
+        ${claude && tokens ? `<p class="small muted" style="margin-top:10px">사용량: ${esc(usage)}</p>` : ''}
         ${logHtml}
         <div class="action-grid" style="margin-top:12px"><button type="button" class="btn btn-primary" data-act="again">다시 해 보기</button><a class="btn" href="#/">홈으로</a></div>`;
       doneEl.querySelector('[data-act="again"]').addEventListener('click', () => go(location.hash));
@@ -697,7 +842,7 @@ export default async function importer(root, setId) {
       </ul>
       ${notesHtml}
       ${few ? tips : ''}
-      <p class="small muted" style="margin-top:10px">AI가 읽은 결과는 가끔 틀릴 수 있어요. 정답·보기·그림이 맞는지 한 번 훑어보는 걸 추천해요.<br>사용량: 약 ${tokens.toLocaleString()} 토큰 · ${esc(result.model)}</p>
+      <p class="small muted" style="margin-top:10px">AI가 읽은 결과는 가끔 틀릴 수 있어요. 정답·보기·그림이 맞는지 한 번 훑어보는 걸 추천해요.<br>사용량: ${esc(usage)}</p>
       ${logHtml}
       <div class="action-grid" style="margin-top:12px">
         <a class="btn btn-primary" href="#/edit/${esc(set.id)}/issues">검토·수정하기</a>
@@ -713,6 +858,7 @@ export default async function importer(root, setId) {
   return () => {
     abort?.abort();
     wakeLock?.release?.().catch?.(() => {});
+    revokeThumbs();
   };
 }
 
