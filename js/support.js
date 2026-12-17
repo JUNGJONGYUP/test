@@ -4,6 +4,13 @@ const KINDS = [
   ['kakaopay', '카카오페이로 응원하기', '카카오페이'],
 ];
 
+/** 문의 이메일 { email, href } — config.js의 contact가 없거나 이메일 모양이 아니면 null */
+export function contactInfo(subject = '[시험판] 문의') {
+  const email = String(window.APP_CONFIG?.contact || '').trim();
+  if (!/^[^\s@"'<>?&]+@[^\s@"'<>?&]+\.[^\s@"'<>?&]+$/.test(email)) return null;
+  return { email, href: `mailto:${email}?subject=${encodeURIComponent(subject)}` };
+}
+
 /** [{ label, short, url }] — https 주소만 */
 export function supportLinks() {
   const cfg = window.APP_CONFIG?.support || {};

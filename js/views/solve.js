@@ -9,6 +9,7 @@ import { viewOriginal, hasOriginal } from '../viewer.js';
 import { startSession } from '../session.js';
 import { openAsk, gradeEssay, askReady } from './ask.js';
 import { createNotePad, INKS } from '../notepad.js';
+import { showAd, hideAd } from '../ads.js';
 
 const DONE_RESULTS = new Set(['correct', 'wrong', 'unknown', 'self-correct', 'self-wrong', 'self-pending']);
 const KK_PASS = 0.9; // 자판 깜지: 이만큼 같으면 한 번 쓴 것으로
@@ -252,6 +253,7 @@ export default async function solve(root) {
   window.addEventListener('pagehide', onPageHide);
 
   async function show() {
+    hideAd(); // 푸는 동안에는 광고 없음 (결과 화면에서만)
     await flushNote({ close: true }); // 쓰던 필기는 저장하고 닫음
     stopClock(); // 지금까지의 시간을 보던 문제에 붙이고
     if (session.index >= session.pids.length) return summary();
@@ -1158,6 +1160,7 @@ export default async function solve(root) {
         <a class="btn btn-block" href="#/wrong">오답노트 보기</a>
         <a class="btn btn-block" href="${exitHref}">나가기</a>
       </div>`;
+    showAd('result'); // 다 푼 뒤 결과 화면 맨 아래 (버튼과 떨어진 자리)
     root.querySelector('[data-act="retry-wrong"]')?.addEventListener('click', () => {
       startSession({ title: `${session.title.replace(/ · 틀린 문제$/, '')} · 틀린 문제`, pids: wrongs.map((r) => r.id), setId: session.setId, mode: 'retry' });
     });

@@ -4,7 +4,8 @@ import { esc, fmtAgo, fmtClock } from '../util.js';
 import { toast } from '../ui.js';
 import { go } from '../router.js';
 import { installState, isMobile, promptInstall } from '../install.js';
-import { supportLinks } from '../support.js';
+import { supportLinks, contactInfo } from '../support.js';
+import { showAd, hideAd } from '../ads.js';
 
 export default async function home(root) {
   const [sets, stats, session] = await Promise.all([
@@ -62,6 +63,7 @@ export default async function home(root) {
     ${sets.length ? `<div class="section-title">문제집 ${sets.length}개</div>${sets.map((s) => card(s, bySet.get(s.id))).join('')}` : emptyState()}
     ${footer()}
   `;
+  if (sets.length) showAd('home'); else hideAd(); // 처음 온 사람의 안내 화면에는 광고 없음
   root.querySelector('[data-act="sample"]')?.addEventListener('click', loadSample);
   root.querySelector('[data-act="install"]')?.addEventListener('click', () => promptInstall());
   root.querySelector('[data-act="install-dismiss"]')?.addEventListener('click', async (e) => {
@@ -97,6 +99,8 @@ function footer() {
     parts.push(`☕ 개발자 응원하기: ${support.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.short)}</a>`).join(' · ')}`);
   }
   parts.push('<a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a>');
+  const contact = contactInfo();
+  if (contact) parts.push(`문의 <a href="${esc(contact.href)}">${esc(contact.email)}</a>`);
   return `<p class="tiny muted" style="text-align:center;margin:28px 0 4px">${parts.join('<span aria-hidden="true">&nbsp;&nbsp;|&nbsp;&nbsp;</span>')}</p>`;
 }
 

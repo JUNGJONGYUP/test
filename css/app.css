@@ -607,3 +607,11 @@ ol.guide li { margin: 6px 0; }
 .sync-adv { margin-top: 12px; }
 .sync-adv > summary { cursor: pointer; }
 .sync-adv[open] > summary { margin-bottom: 6px; }
+
+/* 광고 자리 (config.js의 ads를 채웠을 때만 보임): 화면 내용 맨 아래, 버튼과 떨어지게 */
+.ad-dock { max-width: 760px; margin: 0 auto; padding: 0 16px calc(var(--tabbar-h) + 28px + env(safe-area-inset-bottom)); }
+body[data-view="solve"] .ad-dock { padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
+body.ad-on .view { padding-bottom: 0; }
+.ad-box { margin-top: 48px; padding-top: 8px; border-top: 1px solid var(--border); text-align: center; }
+.ad-label { font-size: .7rem; color: var(--muted); margin-bottom: 6px; }
+.ad-box ins { margin: 0 auto; text-decoration: none; }

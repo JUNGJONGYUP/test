@@ -6,11 +6,12 @@ import { toast, confirmDialog, openModal } from '../ui.js';
 import { listModels, pickModel, pickDefaultModel, PREFERRED_FALLBACKS, explainError } from '../gemini.js';
 import { listClaudeModels, CLAUDE_MODELS, CLAUDE_DEFAULT_MODEL } from '../claude.js';
 import { installState, promptInstall } from '../install.js';
-import { supportLinks } from '../support.js';
+import { supportLinks, contactInfo } from '../support.js';
 
 export default async function settingsView(root) {
   let s = await db.getSettings();
   const support = supportLinks();
+  const contact = contactInfo();
 
   root.innerHTML = `
     <div class="page-head"><h1>설정</h1></div>
@@ -113,7 +114,8 @@ export default async function settingsView(root) {
         <button type="button" class="btn btn-sm" data-act="share">🔗 친구에게 알려 주기</button>
         <button type="button" class="btn btn-sm" data-act="update">최신 버전으로 새로고침</button>
       </div>
-      <p class="muted" style="margin-top:10px"><a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a></p>
+      ${contact ? `<p style="margin-top:10px">문의·오류 알리기: <a href="${esc(contact.href)}">${esc(contact.email)}</a></p>` : ''}
+      <p class="muted" style="margin-top:${contact ? 4 : 10}px"><a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a></p>
     </div>`;
 
   $('#wrongRule', root).value = String(s.wrongRule);

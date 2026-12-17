@@ -4,6 +4,7 @@ import * as db from './db.js';
 import * as sync from './sync.js';
 import { getLeaveGuard, setLeaveGuard } from './router.js';
 import { initInstall, installEvents } from './install.js';
+import { adRoute } from './ads.js';
 import home from './views/home.js';
 import setView from './views/set.js';
 import importer from './views/importer.js';
@@ -53,6 +54,7 @@ async function render(hash) {
   }
   if (!match) { location.replace('#/'); return; }
   document.body.dataset.view = match.name;
+  adRoute(match.name); // 다른 화면으로 옮기면 광고를 치움 (광고를 켰을 때만 의미 있음)
   $$('.tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === match.tab));
   const root = $('#view');
   root.innerHTML = '';

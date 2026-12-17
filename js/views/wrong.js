@@ -5,6 +5,7 @@ import { toast } from '../ui.js';
 import { go } from '../router.js';
 import { startSession } from '../session.js';
 import { snippet } from '../model.js';
+import { showAd, hideAd } from '../ads.js';
 
 const RULE_TEXT = {
   0: '직접 뺄 때까지 남아 있어요',
@@ -129,6 +130,7 @@ export default async function wrong(root) {
             </div>`).join('')}</div>`).join('')}
         <button type="button" class="btn btn-sm" style="margin-top:10px" data-act="done-all">복습 완료 문제 다시 풀어 보기</button>
       </details>` : ''}`;
+  if (allIds.length) showAd('wrong'); else hideAd(); // 빈 오답노트에는 광고 없음
 
   // ---------- 접기/펴기 ----------
   const folds = () => [...root.querySelectorAll('details[data-fold]')];
