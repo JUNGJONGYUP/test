@@ -64,7 +64,7 @@ export default async function settingsView(root) {
       </div>
     </div>
 
-    <div class="section-title" id="sync-section">기기 간 동기화 — Firebase (무료)</div>
+    <div class="section-title" id="sync-section">기기 간 동기화 · 백업 (선택)</div>
     <div class="card" id="syncCard"></div>
 
     <div class="section-title">문제 풀이</div>
@@ -210,7 +210,7 @@ export default async function settingsView(root) {
     }
     if (!st.user) {
       syncCard.innerHTML = `
-        <p class="small">✅ Firebase 프로젝트 <b>${proj}</b> 연결됨 — 로그인하면 동기화가 시작돼요.</p>
+        <p class="small">계정을 만들면 PC·휴대폰에서 같은 문제집과 오답 기록을 쓰고, 이 기기의 데이터가 지워져도 로그인해서 다시 불러올 수 있어요. <b>계정 없이도 모든 기능을 쓸 수 있어요.</b></p>
         ${st.error ? `<div class="notice err small">${esc(st.error)}</div>` : ''}
         <div class="field"><label for="email">이메일</label><input type="email" id="email" autocomplete="username"></div>
         <div class="field"><label for="pw">비밀번호 <span class="muted">(6자 이상)</span></label><input type="password" id="pw" autocomplete="current-password"></div>
@@ -221,35 +221,39 @@ export default async function settingsView(root) {
         </div>
         <p class="small muted" style="margin-top:8px">처음이면 [계정 만들기]를 누르세요. 다른 기기에서는 같은 이메일로 로그인만 하면 돼요.</p>
         <p class="small muted">계정을 만들면 <a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a>(이메일과 동기화 데이터를 Firebase 서버에 저장)에 동의하는 것으로 봐요.</p>
-        <button type="button" class="btn btn-sm" data-act="check-fb">콘솔 설정 점검</button>
-        <div id="fbCheck" class="small stack" style="margin-top:8px"></div>
-        <hr>
-        <button type="button" class="btn btn-ghost btn-sm" data-act="change-fb">Firebase 설정 바꾸기·끄기</button>
-        ${fromFile ? '<span class="tiny muted">(config.js에 들어 있는 설정을 쓰는 중)</span>' : ''}`;
+        ${syncAdvanced(proj, fromFile, '<button type="button" class="btn btn-sm" data-act="check-fb">콘솔 설정 점검</button>')}`;
       return;
     }
     const statusText = { syncing: '동기화 중…', ok: '동기화됨', error: '오류', offline: '오프라인', 'signed-out': '로그아웃' }[st.status] || st.status;
     syncCard.innerHTML = `
-      <p>✅ <b>${esc(st.user.email)}</b> 로그인됨 <span class="small muted">· ${proj}</span></p>
+      <p>✅ <b>${esc(st.user.email)}</b> 로그인됨</p>
       <div class="small muted">상태: ${statusText} · 마지막 동기화 ${st.lastSync ? fmtAgo(st.lastSync) : '-'}${st.pending ? ` · 보낼 변경 ${st.pending}개` : ''}</div>
       ${st.error ? `<div class="notice err small" style="margin-top:8px">${esc(st.error)}</div>` : ''}
       <div class="row" style="margin-top:10px">
         <button type="button" class="btn btn-primary btn-sm" data-act="sync-now" ${st.status === 'syncing' ? 'disabled' : ''}>지금 동기화</button>
         <button type="button" class="btn btn-sm" data-act="logout">로그아웃</button>
-        <button type="button" class="btn btn-sm btn-ghost" data-act="check-fb">연결 점검</button>
       </div>
-      <div id="fbCheck" class="small stack" style="margin-top:8px"></div>
       <label class="check"><input type="checkbox" id="syncKey" ${s.syncKey ? 'checked' : ''}><span>API 키(Gemini·Claude)도 동기화 <span class="small muted">(동기화 서버(Firebase)에 같이 저장돼서 다른 기기에서 키를 다시 안 넣어도 돼요)</span></span></label>
-      <details style="margin-top:6px"><summary class="small">보안 규칙 · 내 사용자 ID</summary>
+      ${syncAdvanced(proj, fromFile, '<button type="button" class="btn btn-sm" data-act="check-fb">연결 점검</button>', `
+        <div class="small">보안 규칙</div>
         <pre class="code">${esc(sync.RULES)}</pre>
-        <div class="small">사용자 ID: <code>${esc(st.user.uid)}</code></div>
-      </details>
+        <div class="small">내 사용자 ID: <code>${esc(st.user.uid)}</code></div>`)}
       <hr>
-      <div class="row">
-        <button type="button" class="btn btn-ghost btn-sm" data-act="change-fb">Firebase 설정 바꾸기·끄기</button>
-        <button type="button" class="btn btn-danger btn-sm" data-act="delete-account">계정 삭제</button>
-      </div>`;
+      <button type="button" class="btn btn-danger btn-sm" data-act="delete-account">계정 삭제</button>`;
   }
+  // 고급 메뉴: 연결 점검, 내 Firebase 프로젝트로 바꾸기 등 — 대부분은 안 써도 되니 접어 둠 (다시 그려도 펼친 상태 유지)
+  let syncAdvOpen = false;
+  function syncAdvanced(proj, fromFile, checkBtn, extra = '') {
+    return `
+      <details class="sync-adv" ${syncAdvOpen ? 'open' : ''}>
+        <summary class="small muted">고급: 연결 점검 · 내 Firebase 프로젝트 쓰기</summary>
+        <p class="small muted">지금 연결된 Firebase 프로젝트: <b>${proj}</b>${fromFile ? ' (config.js에 들어 있는 설정)' : ''}</p>
+        ${extra}
+        <div class="row">${checkBtn}<button type="button" class="btn btn-ghost btn-sm" data-act="change-fb">Firebase 설정 바꾸기·끄기</button></div>
+        <div id="fbCheck" class="small stack" style="margin-top:8px"></div>
+      </details>`;
+  }
+  syncCard.addEventListener('toggle', (e) => { if (e.target.classList?.contains('sync-adv')) syncAdvOpen = e.target.open; }, true);
   await renderSync();
   const onSyncStatus = () => { if (!syncCard.contains(document.activeElement) || document.activeElement === document.body) renderSync(); };
   sync.syncEvents.addEventListener('status', onSyncStatus);

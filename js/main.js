@@ -85,7 +85,7 @@ db.events.addEventListener('remote-change', debounce(() => {
 
 // ---------- 동기화 표시 ----------
 const BADGE = {
-  'signed-out': ['☁ 로그인 필요', ''],
+  'signed-out': ['☁ 백업·동기화', ''], // 계정은 선택이라 '로그인 필요'처럼 보이지 않게
   syncing: ['⟳ 동기화 중', 'busy'],
   ok: ['☁ 동기화됨', 'ok'],
   error: ['⚠ 동기화 오류', 'err'],
