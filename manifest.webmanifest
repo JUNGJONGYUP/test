@@ -1,7 +1,7 @@
 {
   "name": "시험판 — 문제집 풀이",
   "short_name": "시험판",
-  "description": "문제집을 올리면 AI가 문제를 읽고, 풀이·채점·해설·오답노트까지",
+  "description": "문제집을 넣으면 한 문제씩 풀면서 바로 채점·해설·오답노트까지. 채팅 AI 결과 붙여넣기, 사진·PDF AI 읽기, 깜지, 손글씨 필기.",
   "lang": "ko",
   "id": "./",
   "categories": ["education", "productivity"],
@@ -15,5 +15,16 @@
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
     { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "문제집 추가", "short_name": "문제집 추가", "url": "./#/import", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "오답노트", "short_name": "오답노트", "url": "./#/wrong", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }] }
+  ],
+  "screenshots": [
+    { "src": "screenshots/1-solve.jpg", "sizes": "710x1418", "type": "image/jpeg", "form_factor": "narrow", "label": "한 문제씩 풀고 바로 채점하는 화면" },
+    { "src": "screenshots/2-import.jpg", "sizes": "710x1418", "type": "image/jpeg", "form_factor": "narrow", "label": "사진이나 PDF로 문제집을 넣는 화면" },
+    { "src": "screenshots/3-wrong.jpg", "sizes": "710x1418", "type": "image/jpeg", "form_factor": "narrow", "label": "틀린 문제를 모아 보는 오답노트" },
+    { "src": "screenshots/4-kkamji.jpg", "sizes": "710x1418", "type": "image/jpeg", "form_factor": "narrow", "label": "문제와 정답을 손글씨로 써 보는 깜지" },
+    { "src": "screenshots/5-home.jpg", "sizes": "710x1418", "type": "image/jpeg", "form_factor": "narrow", "label": "문제집 목록과 진도" }
   ]
 }

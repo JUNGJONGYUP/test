@@ -7,8 +7,8 @@ import { installState, isMobile, promptInstall } from '../install.js';
 import { supportLinks } from '../support.js';
 
 export default async function home(root) {
-  const [sets, stats, settings, session] = await Promise.all([
-    db.listSets(), db.getAllStats(), db.getSettings(), db.kvGet('session'),
+  const [sets, stats, session] = await Promise.all([
+    db.listSets(), db.getAllStats(), db.kvGet('session'),
   ]);
   const setIds = new Set(sets.map((s) => s.id));
   const bySet = new Map();
@@ -41,7 +41,6 @@ export default async function home(root) {
         <button type="button" class="btn btn-primary btn-sm" data-act="install">설치</button>
         <button type="button" class="icon-btn" data-act="install-dismiss" aria-label="닫기" title="다시 보지 않기">✕</button>
       </div>` : ''}
-    ${!settings.geminiKey ? '<div class="notice">AI로 문제집을 읽으려면 먼저 <a href="#/settings">설정</a>에서 무료 Gemini API 키를 넣어 주세요.</div>' : ''}
     ${resume ? `
       <div class="card quick">
         <div class="q-icon">▶️</div>
@@ -101,17 +100,23 @@ function footer() {
   return `<p class="tiny muted" style="text-align:center;margin:28px 0 4px">${parts.join('<span aria-hidden="true">&nbsp;&nbsp;|&nbsp;&nbsp;</span>')}</p>`;
 }
 
+/** 처음 온 사람에게: AI 키 없이도 되는 방법부터 */
 function emptyState() {
   return `
     <div class="card empty">
       <div class="big">📚</div>
       <h2>아직 문제집이 없어요</h2>
-      <ol class="steps small" style="max-width:340px;margin:14px auto">
-        <li><a href="#/settings">설정</a>에서 무료 Gemini API 키 넣기</li>
-        <li><b>＋ 문제집 추가</b>로 PDF·Word 파일 올리기</li>
-        <li>AI가 읽은 문제를 확인하고 풀기 시작!</li>
-      </ol>
-      <button type="button" class="btn" data-act="sample">예제 문제집으로 먼저 둘러보기</button>
+      <p class="small" style="margin:6px 0 0">문제를 넣는 방법은 세 가지예요.</p>
+      <ul class="steps small ways">
+        <li><b>✍️ 붙여넣어 바로 등록</b> <span class="badge badge-ok">AI 키 없이</span><br>ChatGPT·Gemini·Claude 같은 채팅 AI에 앱의 명령어와 문제집 사진·PDF를 주고, 받은 결과를 붙여넣어요.</li>
+        <li><b>📸 사진·파일을 AI가 읽어서 등록</b><br><a href="#/settings">설정</a>에 Gemini(무료)나 Claude API 키를 넣으면 앱이 직접 읽어요.</li>
+        <li><b>📥 틀린 문제만 적어 두기</b><br>종이 문제집에서 틀린 문제와 답을 적어 두고 다시 풀어요.</li>
+      </ul>
+      <div class="row" style="justify-content:center">
+        <a class="btn btn-primary" href="#/import">＋ 문제집 추가</a>
+        <a class="btn" href="#/note">틀린 문제 적기</a>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" data-act="sample" style="margin-top:10px">예제 문제집으로 먼저 둘러보기</button>
     </div>`;
 }
 

@@ -104,12 +104,13 @@ export default async function settingsView(root) {
 
     <div class="section-title">앱</div>
     <div class="card small">
-      <p><b>시험판</b> — 개인용 문제집 풀이 앱</p>
+      <p><b>시험판</b> — 문제집 풀이 앱</p>
       ${installState() === 'installed'
         ? '<p class="st-ok">✅ 앱으로 설치해서 실행 중이에요.</p>'
         : '<p class="muted">홈 화면에 설치하면 아이콘으로 바로 열리고, 인터넷이 없어도 풀 수 있어요.</p>'}
       <div class="row">
         ${installState() === 'installed' ? '' : '<button type="button" class="btn btn-primary btn-sm" data-act="install">📲 앱으로 설치</button>'}
+        <button type="button" class="btn btn-sm" data-act="share">🔗 친구에게 알려 주기</button>
         <button type="button" class="btn btn-sm" data-act="update">최신 버전으로 새로고침</button>
       </div>
       <p class="muted" style="margin-top:10px"><a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a></p>
@@ -379,6 +380,15 @@ export default async function settingsView(root) {
       }
     } else if (act === 'install') {
       promptInstall();
+    } else if (act === 'share') {
+      // 친구에게 앱 주소 알려 주기: 휴대폰은 공유 창(카톡 등), 안 되면 주소 복사
+      const url = location.origin + location.pathname;
+      const data = { title: '시험판 — 문제집 풀이 앱', text: '문제집을 넣으면 한 문제씩 풀고 바로 채점·해설·오답노트까지 해 주는 무료 앱이에요.', url };
+      if (navigator.share && navigator.canShare?.(data) !== false) {
+        try { await navigator.share(data); return; } catch (err) { if (err?.name === 'AbortError') return; }
+      }
+      if (await copyText(url)) toast('앱 주소를 복사했어요. 카톡이나 문자에 붙여넣어 보내 주세요', 'ok', 4000);
+      else toast(`복사하지 못했어요. 이 주소를 알려 주세요: ${url}`, 'err', 6000);
     } else if (act === 'update') {
       try {
         const reg = await navigator.serviceWorker?.getRegistration();

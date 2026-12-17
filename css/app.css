@@ -597,3 +597,8 @@ ol.guide li { margin: 6px 0; }
 .thumb.add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0; font: inherit; font-size: 1.4rem; color: var(--primary); border-style: dashed; cursor: pointer; }
 .thumb.add span { font-size: .7rem; }
 .chip:disabled { opacity: .45; cursor: not-allowed; }
+
+/* 홈: 처음 온 사람에게 문제 넣는 방법 세 가지 */
+.ways { list-style: none; padding: 0; max-width: 440px; margin: 14px auto 16px; }
+.ways li { margin: 0 0 8px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); line-height: 1.5; }
+.ways li b { color: var(--text); }

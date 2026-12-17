@@ -39,6 +39,8 @@ PC와 휴대폰 브라우저에서 모두 쓸 수 있고, 홈 화면에 추가�
 - **백업**: 전체 백업 내보내기/가져오기(합치기), 문제집별 JSON 내보내기
 - **개인정보처리방침**: `privacy.html` (설정의 앱 카드, 로그인 칸 아래, 홈 맨 아래에 링크). 광고를 붙이면 광고 쿠키 항목을 꼭 더해야 해요
 - **개발자 응원하기(후원)**: `config.js`의 `support`에 토스(`https://toss.me/…`)나 카카오페이 송금 링크를 넣으면 설정 화면과 홈 맨 아래에 버튼이 생겨요 (비워 두면 안 보여요)
+- **친구에게 알려 주기·링크 미리보기**: 설정의 앱 카드 **🔗 친구에게 알려 주기** 로 앱 주소를 보내요(휴대폰은 공유 창, 안 되면 주소 복사). 카카오톡·문자에 주소를 붙이면 미리보기 그림(`icons/og-image.png`)이 떠요. **주소(도메인)를 옮기면 `index.html`의 `og:url`·`og:image` 주소도 같이 바꾸기**
+- **플레이 스토어 준비물**: `store/listing.md`(소개 글·설문 답·순서)와 스토어용 그림
 
 ## 1. 실행하기
 
@@ -228,9 +230,13 @@ js/                           앱 코드 (views/ 는 화면별)
   db.js / sync.js             기기 저장소 / Firebase 동기화
 sw.js, manifest.webmanifest   오프라인·앱 설치
 config.js                     Firebase 설정(선택)
+icons/                        앱 아이콘, 링크 미리보기 그림(og-image.png)
+screenshots/                  앱 설치 창에 보이는 화면 사진
+store/                        플레이 스토어 등록 자료(listing.md)와 그림
 sample/                       예제 문제집·예제 PDF
 시험판 실행.bat               더블클릭 실행 (PC)
 tools/serve.py                PC용 로컬 서버
+tools/make_store_images.py    링크 미리보기·스토어 그림 만들기
 ```
 
 ## 문제 해결
