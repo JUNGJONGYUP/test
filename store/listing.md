@@ -12,9 +12,9 @@ Play Console에 그대로 붙여넣을 글과 올릴 그림을 모아 둔 곳이
 | 앱 또는 게임 | 앱 |
 | 무료 또는 유료 | 무료 |
 | 카테고리 | 교육 |
-| 웹사이트 | `https://jungjongyup.github.io/test/` |
-| 개인정보처리방침 | `https://jungjongyup.github.io/test/privacy.html` |
-| 계정 삭제 안내 주소 | `https://jungjongyup.github.io/test/privacy.html#delete` |
+| 웹사이트 | `https://siheompan.com/` |
+| 개인정보처리방침 | `https://siheompan.com/privacy.html` |
+| 계정 삭제 안내 주소 | `https://siheompan.com/privacy.html#delete` |
 | 연락처 이메일 (스토어에 공개돼요) | `jjjyy9999@gmail.com` (개인정보처리방침 9번 문의처, 앱 설정·홈 아래 '문의'와 같아요) |
 
 > 앱 이름·아이콘에는 '무료', '1위', '최고' 같은 말을 넣으면 안 돼요 (스토어 정책).
@@ -109,13 +109,13 @@ Play Console에 그대로 붙여넣을 글과 올릴 그림을 모아 둔 곳이
 ## 6. 올리기 전에 앱에 더할 것
 
 1. **AI 답 신고 버튼**: Google Play의 'AI 생성 콘텐츠' 정책상, AI가 글을 만들어 주는 기능(AI에게 질문·서술형 채점)이 있으면 앱 안에서 불쾌한 AI 답을 신고할 수 있어야 해요. 스토어에 올릴 때 'AI에게 질문'과 채점 결과 옆에 신고 버튼(문의 이메일로 보내기)을 붙여요.
-2. **주소창 없애기(Digital Asset Links)**: 스토어 앱이 주소창 없이 열리려면 `assetlinks.json`이 `https://도메인/.well-known/assetlinks.json` 자리에 있어야 해요. 지금 주소(`jungjongyup.github.io/test/`)는 도메인 맨 앞이 아니라서, `jungjongyup.github.io` 저장소를 하나 더 만들거나 내 도메인을 사야 해요. (광고용으로 도메인을 사면 같이 해결돼요.) 없어도 앱은 돌아가지만 위에 주소창이 보여요.
+2. **주소창 없애기(Digital Asset Links)**: 스토어 앱이 주소창 없이 열리려면 `assetlinks.json`이 `https://siheompan.com/.well-known/assetlinks.json` 자리에 있어야 해요. 내 도메인이라 이 자리에 둘 수 있고, 저장소에 `.nojekyll`이 있어서 `.well-known` 폴더도 그대로 올라가요. 없어도 앱은 돌아가지만 위에 주소창이 보여요.
 
 ## 7. 순서 (직접 할 일)
 
 1. **Play Console 개발자 계정**: 개인 계정, 등록비 25달러, 신분증 확인
-2. **앱 패키지 만들기**: <https://www.pwabuilder.com> 에 `https://jungjongyup.github.io/test/` 넣기 → Package for stores → Android
-   - Package ID: `io.github.jungjongyup.siheompan` (한번 올리면 못 바꿔요)
+2. **앱 패키지 만들기**: <https://www.pwabuilder.com> 에 `https://siheompan.com/` 넣기 → Package for stores → Android
+   - Package ID: `com.siheompan.app` (한번 올리면 못 바꿔요)
    - 앱 이름 `시험판 — 문제집 풀이`, 짧은 이름 `시험판`
    - Signing key: 새로 만들기 → 받은 zip 안의 `signing.keystore`와 `signing-key-info.txt`는 **두 군데 이상** 안전한 곳에 보관 (저장소에는 올리지 않기)
    - zip 안의 `assetlinks.json`은 위 6-2의 자리에 올리기

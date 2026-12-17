@@ -121,7 +121,17 @@ function emptyState() {
         <a class="btn" href="#/note">틀린 문제 적기</a>
       </div>
       <button type="button" class="btn btn-ghost btn-sm" data-act="sample" style="margin-top:10px">예제 문제집으로 먼저 둘러보기</button>
+      ${movedNote()}
     </div>`;
+}
+
+/** 주소를 siheompan.com으로 옮긴 뒤 몇 달 동안만: 예전 주소에서 쓰던 사람에게 문제집 찾는 법 */
+function movedNote() {
+  const onNewSite = /(^|\.)siheompan\.com$/.test(location.hostname);
+  if (!onNewSite || Date.now() >= Date.parse('2027-04-01T00:00:00+09:00')) return '';
+  const contact = contactInfo('[시험판] 예전 주소 문제집');
+  return `<p class="tiny muted" style="margin:16px 0 0">예전 주소(jungjongyup.github.io/test)에서 쓰던 문제집이 안 보이나요?
+    그때 로그인해 두었다면 <a href="#/settings">설정</a>에서 같은 계정으로 로그인하고, 백업 파일이 있으면 설정 → 데이터 → [백업 가져오기]를 눌러요.${contact ? ` 둘 다 없으면 <a href="${esc(contact.href)}">문의</a>해 주세요.` : ''}</p>`;
 }
 
 async function loadSample() {
