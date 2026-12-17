@@ -91,8 +91,11 @@ function card(s, a = { solved: 0, attempts: 0, correct: 0, wrong: 0 }) {
     </a>`;
 }
 
-/** 맨 아래 작은 줄: 개발자 응원 링크(config.js에 넣었을 때만) · 개인정보처리방침 */
+/** 맨 아래 작은 줄 두 개: 글 페이지(사용법·자주 묻는 질문·공부법) / 개발자 응원 링크(config.js에 넣었을 때만) · 개인정보처리방침 · 문의 */
 function footer() {
+  const sep = '<span aria-hidden="true">&nbsp;&nbsp;|&nbsp;&nbsp;</span>';
+  const guides = [['guide.html', '사용법'], ['faq.html', '자주 묻는 질문'], ['study.html', '공부법']]
+    .map(([href, label]) => `<a href="${href}" target="_blank" rel="noopener">${label}</a>`).join(sep);
   const parts = [];
   const support = supportLinks();
   if (support.length) {
@@ -101,7 +104,8 @@ function footer() {
   parts.push('<a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a>');
   const contact = contactInfo();
   if (contact) parts.push(`문의 <a href="${esc(contact.href)}">${esc(contact.email)}</a>`);
-  return `<p class="tiny muted" style="text-align:center;margin:28px 0 4px">${parts.join('<span aria-hidden="true">&nbsp;&nbsp;|&nbsp;&nbsp;</span>')}</p>`;
+  return `<p class="tiny muted" style="text-align:center;margin:28px 0 2px">${guides}</p>
+    <p class="tiny muted" style="text-align:center;margin:0 0 4px">${parts.join(sep)}</p>`;
 }
 
 /** 처음 온 사람에게: AI 키 없이도 되는 방법부터 */
@@ -121,6 +125,7 @@ function emptyState() {
         <a class="btn" href="#/note">틀린 문제 적기</a>
       </div>
       <button type="button" class="btn btn-ghost btn-sm" data-act="sample" style="margin-top:10px">예제 문제집으로 먼저 둘러보기</button>
+      <p class="tiny muted" style="margin:10px 0 0">처음이라면 <a href="guide.html" target="_blank" rel="noopener">사용법</a>과 <a href="study.html" target="_blank" rel="noopener">문제집 공부법</a>을 먼저 읽어 보세요.</p>
       ${movedNote()}
     </div>`;
 }

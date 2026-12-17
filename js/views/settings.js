@@ -115,7 +115,7 @@ export default async function settingsView(root) {
         <button type="button" class="btn btn-sm" data-act="update">최신 버전으로 새로고침</button>
       </div>
       ${contact ? `<p style="margin-top:10px">문의·오류 알리기: <a href="${esc(contact.href)}">${esc(contact.email)}</a></p>` : ''}
-      <p class="muted" style="margin-top:${contact ? 4 : 10}px"><a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a></p>
+      <p class="muted" style="margin-top:${contact ? 4 : 10}px"><a href="guide.html" target="_blank" rel="noopener">사용법</a> · <a href="faq.html" target="_blank" rel="noopener">자주 묻는 질문</a> · <a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a></p>
     </div>`;
 
   $('#wrongRule', root).value = String(s.wrongRule);

@@ -1,0 +1,92 @@
+/* 글 페이지(사용법·자주 묻는 질문·공부법) 공용 모양. privacy.html은 같은 색을 자기 안에 따로 넣어 둠 */
+:root {
+  --fg: #1f2330; --muted: #5d6475; --bg: #f6f7fb; --card: #fff; --border: #e3e6ee;
+  --primary: #4f46e5; --soft: #eef0ff; --head: rgba(246, 247, 251, .92);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fg: #e8eaf0; --muted: #a3a9b8; --bg: #171a23; --card: #1f2330; --border: #2e3342;
+    --primary: #a5a0ff; --soft: #262a44; --head: rgba(23, 26, 35, .92);
+  }
+}
+* { box-sizing: border-box; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: 16px/1.75 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  word-break: keep-all; overflow-wrap: anywhere;
+}
+a { color: var(--primary); }
+
+/* 위쪽 머리줄: 앱 이름 + 글 사이 이동 */
+.site-head {
+  position: sticky; top: 0; z-index: 5; background: var(--head);
+  border-bottom: 1px solid var(--border);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+.site-head .in {
+  max-width: 760px; margin: 0 auto; padding: 8px 18px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 2px 16px;
+}
+.brand { display: inline-flex; align-items: center; gap: 8px; margin-right: auto; color: var(--fg); font-weight: 700; font-size: 1.05rem; text-decoration: none; }
+.brand img { border-radius: 6px; }
+.site-nav { display: flex; flex-wrap: wrap; gap: 0 14px; font-size: .95rem; }
+.site-nav a { color: var(--muted); text-decoration: none; padding: 4px 0; }
+.site-nav a:hover { color: var(--fg); }
+.site-nav a[aria-current="page"] { color: var(--primary); font-weight: 700; }
+
+main { max-width: 760px; margin: 0 auto; padding: 6px 18px 24px; }
+h1 { font-size: 1.6rem; line-height: 1.35; margin: 20px 0 6px; }
+h2 { font-size: 1.22rem; line-height: 1.45; margin: 38px 0 8px; scroll-margin-top: 70px; }
+h3 { font-size: 1.04rem; line-height: 1.5; margin: 24px 0 6px; scroll-margin-top: 70px; }
+p { margin: 8px 0; }
+ul, ol { padding-left: 1.35em; margin: 8px 0; }
+li { margin: 5px 0; }
+.lead { font-size: 1.06rem; color: var(--muted); margin: 4px 0 6px; }
+.muted { color: var(--muted); }
+.small { font-size: .93rem; }
+.updated { font-size: .88rem; color: var(--muted); margin: 0 0 14px; }
+
+.box { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin: 16px 0; }
+.toc ol { margin: 6px 0 2px; }
+.toc li { margin: 3px 0; }
+.tip { background: var(--soft); border-radius: 12px; padding: 10px 16px; margin: 14px 0; }
+.tip > b:first-child { display: block; margin-bottom: 2px; }
+.tip ul { margin: 4px 0; }
+
+.cta {
+  display: inline-block; background: var(--primary); color: var(--bg); font-weight: 700;
+  text-decoration: none; padding: 10px 18px; border-radius: 10px; margin: 8px 0;
+}
+
+figure.shot { margin: 16px 0; text-align: center; }
+figure.shot img {
+  display: block; margin: 0 auto; width: 100%; max-width: 270px; height: auto;
+  border: 1px solid var(--border); border-radius: 16px; background: var(--card);
+}
+figure.shot figcaption { font-size: .9rem; color: var(--muted); margin-top: 6px; }
+
+code, kbd, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "D2Coding", monospace; }
+code { font-size: .9em; background: var(--card); border: 1px solid var(--border); border-radius: 5px; padding: 0 4px; }
+kbd { font-size: .85em; background: var(--card); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 6px; padding: 0 6px; }
+pre {
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+  font-size: .9rem; line-height: 1.6; overflow-x: auto; white-space: pre; word-break: normal; overflow-wrap: normal;
+}
+
+.table-wrap { overflow-x: auto; margin: 10px 0; }
+table { width: 100%; border-collapse: collapse; background: var(--card); font-size: .95rem; }
+th, td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; }
+th { font-weight: 600; }
+th:first-child { width: 28%; } /* 휴대폰에서 첫 칸이 너무 좁아져 낱말이 끊기지 않게 */
+
+/* 자주 묻는 질문 */
+.qa h3 { margin-top: 26px; }
+.qa h3::before { content: "Q. "; color: var(--primary); }
+
+.refs li { font-size: .92rem; color: var(--muted); }
+
+.site-foot { border-top: 1px solid var(--border); margin-top: 28px; }
+.site-foot .in { max-width: 760px; margin: 0 auto; padding: 14px 18px 40px; font-size: .9rem; color: var(--muted); }
+.site-foot p { margin: 4px 0; }
+.site-foot a { color: var(--muted); }
